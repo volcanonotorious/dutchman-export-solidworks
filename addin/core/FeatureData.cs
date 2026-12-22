@@ -113,4 +113,17 @@ namespace Dutchman.Export
         /// <summary>For a chamfer, in radians.</summary>
         public double Angle;
     }
+
+    /// <summary>What SolidWorks says about a Hole Wizard feature, as plain values.</summary>
+    public sealed class HoleData
+    {
+        /// <summary>SolidWorks' own name for the end condition, such as swEndCondThroughAll.</summary>
+        public string EndCondition;
+        /// <summary>Where each hole starts, in meters and in the part's coordinates.</summary>
+        public readonly List<double[]> Positions = new List<double[]>();
+        public bool Thread;
+        public bool Scoped;
+        public bool AutoScope;
+        public readonly List<string> ScopeBodies = new List<string>();
+    }
 }

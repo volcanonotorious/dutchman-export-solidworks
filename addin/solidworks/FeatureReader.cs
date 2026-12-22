@@ -30,6 +30,7 @@ namespace Dutchman.Export.Sw
                 case "RevCut": return Revolve(f.GetDefinition() as IRevolveFeatureData2);
                 case "Fillet": return Fillet(f.GetDefinition() as ISimpleFilletFeatureData2);
                 case "Chamfer": return Chamfer(f.GetDefinition() as IChamferFeatureData2);
+                case "HoleWzd": return Hole(f.GetDefinition() as IWizardHoleFeatureData2);
                 default: return null;
             }
         }
@@ -130,7 +131,7 @@ namespace Dutchman.Export.Sw
             ISketchLine line = picked as ISketchLine;
             if (line != null)
             {
-                IMathTransform toPart = (IMathTransform)((ISketchSegment)picked).GetSketch().ModelToSketchTransform.Inverse();
+                IMathTransform toPart = ToPart(((ISketchSegment)picked).GetSketch());
                 return InPart((ISketchPoint)line.GetStartPoint2(), toPart).Concat(InPart((ISketchPoint)line.GetEndPoint2(), toPart)).ToArray();
             }
             IFeature feature = picked as IFeature;
@@ -141,11 +142,33 @@ namespace Dutchman.Export.Sw
             throw new InvalidOperationException("its axis is not a sketch line, a reference axis, or a straight edge");
         }
 
-        private static IEnumerable<double> InPart(ISketchPoint p, IMathTransform toPart)
+        private static IMathTransform ToPart(ISketch sketch) { return (IMathTransform)sketch.ModelToSketchTransform.Inverse(); }
+
+        private static double[] InPart(ISketchPoint p, IMathTransform toPart)
         {
             // As in the model, a point is multiplied as a row and then moved.
             double[] t = Numbers(toPart.ArrayData), at = { p.X, p.Y, p.Z };
             return Enumerable.Range(0, 3).Select(i => at[0] * t[i] + at[1] * t[3 + i] + at[2] * t[6 + i] + t[9 + i]).ToArray();
+        }
+
+        // ---- holes ----
+
+        private HoleData Hole(IWizardHoleFeatureData2 d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            HoleData h = new HoleData
+            {
+                EndCondition = ((swEndConditions_e)d.EndCondition).ToString(), Thread = d.CosmeticThreadType > 0,
+                Scoped = d.FeatureScope, AutoScope = d.AutoSelect
+            };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                // Not every point of the position sketch is a hole, so the feature is asked which ones are.
+                foreach (ISketchPoint p in Items(d.GetSketchPoints())) h.Positions.Add(InPart(p, ToPart(p.GetSketch())));
+                if (h.Positions.Count != d.GetSketchPointCount()) throw new InvalidOperationException("not every position could be read");
+                foreach (IBody2 body in Items(d.FeatureScopeBodies)) h.ScopeBodies.Add(body.Name);
+            });
+            return h;
         }
 
         // ---- fillets and chamfers ----

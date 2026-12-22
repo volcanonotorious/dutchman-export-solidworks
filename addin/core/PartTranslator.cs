@@ -11,6 +11,9 @@ namespace Dutchman.Export
     {
         private readonly Dictionary<int, SketchBuilder> _sketches = new Dictionary<int, SketchBuilder>();
         private readonly BodyNames _bodies = new BodyNames();
+        private readonly ExportContext _ctx;
+
+        public PartTranslator(ExportContext ctx) { _ctx = ctx; }
 
         /// <summary>The feature in the model, or null when this version does not read its type.</summary>
         public JObj Translate(TreeItem item, string id)
@@ -19,6 +22,7 @@ namespace Dutchman.Export
             if (item.Data is ExtrudeData) return Extrude(item, (ExtrudeData)item.Data, id);
             if (item.Data is RevolveData) return Revolve(item, (RevolveData)item.Data, id);
             if (item.Data is EdgeFeatureData) return item.Type == "Chamfer" ? Chamfer(item, (EdgeFeatureData)item.Data, id) : Fillet(item, (EdgeFeatureData)item.Data, id);
+            if (item.Data is HoleData) return Hole(item, (HoleData)item.Data, id);
             return null;
         }
 
@@ -139,6 +143,48 @@ namespace Dutchman.Export
                 .Add("angle_deg", 360).Add("operation", cut ? "cut" : separate ? "new" : "join");
             AddBodies(feature, item, r, separate);
             if (feature.Has("targets")) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a revolve");
+            return feature;
+        }
+
+        // ---- holes ----
+
+        private JObj Hole(TreeItem item, HoleData h, string id)
+        {
+            if (h.Positions.Count == 0) throw new InvalidOperationException("it has no position");
+            // Of its two sketches, one holds the positions and one the section. The section starts at one of the positions.
+            SketchData section = null;
+            SketchFrame frame = null;
+            foreach (TreeItem child in item.Children)
+            {
+                SketchData data = child.Data as SketchData;
+                if (data == null || data.Is3D || data.Curves.Count == 0) continue;
+                if (section != null) throw new InvalidOperationException("it has more than one sketch that could be its section");
+                section = data;
+                frame = SketchFrame.FromModelToSketch(data.ModelToSketch);
+            }
+            if (section == null) throw new InvalidOperationException("its section was not found");
+            double[] start = { frame.OriginMm[0] / 1000, frame.OriginMm[1] / 1000, frame.OriginMm[2] / 1000 };
+            if (!h.Positions.Exists(delegate(double[] p) { return Geo.Close(p, start, 1e-9); })) throw new InvalidOperationException("its section does not start at one of its positions");
+            foreach (double[] p in h.Positions)
+                if (Math.Abs(frame.ToSketch(p)[1]) > 1e-9) throw new InvalidOperationException("its positions are not all on one flat face, which is not translated");
+
+            HoleProfile hole = HoleProfile.From(section);
+            JArr positions = new JArr();
+            foreach (double[] p in h.Positions) positions.Add(Point(p));
+            JObj feature = Feature(id, item, "hole").Add("hole_type", hole.Type).Add("positions", positions)
+                .Add("direction", new JArr(Units.Clean(frame.Y[0]), Units.Clean(frame.Y[1]), Units.Clean(frame.Y[2]))).Add("diameter_mm", Units.MToMm(hole.Diameter));
+            if (h.EndCondition == "swEndCondThroughAll") feature.Add("extent", new JObj().Add("type", "through_all"));
+            else if (h.EndCondition != "swEndCondBlind") throw new InvalidOperationException("the end condition " + h.EndCondition + " is not translated");
+            else
+            {
+                if (hole.Type != "simple" && hole.TipAngle != Math.PI) throw new InvalidOperationException("a " + hole.Type + " hole with a drill point is not translated");
+                feature.Add("extent", new JObj().Add("type", "distance").Add("distance_mm", Units.MToMm(hole.Depth))).Add("tip_angle_deg", Units.RadToDeg(hole.TipAngle));
+            }
+            if (hole.Type == "counterbore") feature.Add("counterbore_diameter_mm", Units.MToMm(hole.HeadDiameter)).Add("counterbore_depth_mm", Units.MToMm(hole.HeadDepth));
+            if (hole.Type == "countersink") feature.Add("countersink_diameter_mm", Units.MToMm(hole.HeadDiameter)).Add("countersink_angle_deg", Units.RadToDeg(hole.SinkAngle));
+            if (_bodies.Targets(item.Name, h.Scoped, h.AutoScope, h.ScopeBodies) != null)
+                throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a hole");
+            if (h.Thread) _ctx.Warn(item.Name + ": the hole is exported without its thread");
             return feature;
         }
 

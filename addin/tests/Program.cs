@@ -22,6 +22,7 @@ namespace Dutchman.Export.Tests
             ExtrudeFeatureTests();
             RevolveFeatureTests();
             EdgeFeatureTests();
+            HoleFeatureTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -305,6 +306,48 @@ namespace Dutchman.Export.Tests
             smooth.GoesOn = true;
             s = Reason(Last(block, Edges("Chamfer", null, smooth)));
             Check(s.Contains("goes on"), "a chamfer that runs on along tangent edges: " + s);
+        }
+
+        /// <summary>A hole at (10, 10) on top of a 10 mm block, drilled down, with the half section that the points outline.</summary>
+        private static TreeItem Hole(Action<HoleData> change, params double[] outline)
+        {
+            SketchData section = new SketchData { ModelToSketch = new double[] { 0, 0, 1, -1, 0, 0, 0, -1, 0, 0.01, 0.01, -0.01, 1 } };
+            for (int i = 0; i < outline.Length; i += 2)
+            {
+                int k = (i + 2) % outline.Length;
+                section.Curves.Add(Line(outline[i] / 1000, outline[i + 1] / 1000, outline[k] / 1000, outline[k + 1] / 1000));
+            }
+            TreeItem positions = Item(60, "Sketch3", "ProfileFeature"), profile = Item(61, "Sketch2", "ProfileFeature");
+            positions.Data = new SketchData { ModelToSketch = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.01, 1 } };
+            profile.Data = section;
+            HoleData hole = new HoleData { EndCondition = "swEndCondBlind" };
+            hole.Positions.Add(new[] { 0.01, 0.01, 0.01 });
+            if (change != null) change(hole);
+            TreeItem item = Item(62, "Hole1", "HoleWzd", positions, profile);
+            item.Data = hole;
+            return item;
+        }
+
+        private static void HoleFeatureTests()
+        {
+            TreeItem block = Extrude(1, "Block", "Extrusion", null);
+            string s = W(Last(block, Hole(delegate(HoleData h) { h.EndCondition = "swEndCondThroughAll"; h.Positions.Add(new[] { 0.03, 0.01, 0.01 }); }, 0, 0, 2.5, 0, 2.5, 10, 0, 10)));
+            Check(s.Contains("\"hole_type\":\"simple\",\"positions\":[[10,10,10],[30,10,10]],\"direction\":[0,0,-1],\"diameter_mm\":5,\"extent\":{\"type\":\"through_all\"}"), "through hole at two places: " + s);
+            s = W(Last(block, Hole(null, 0, 0, 2, 0, 2, 6, 0, 8)));
+            Check(s.Contains("\"distance_mm\":6}") && s.Contains("\"tip_angle_deg\":90"), "a drill point is not part of the depth: " + s);
+            s = W(Last(block, Hole(null, 0, 0, 4, 0, 4, 3, 2, 3, 2, 8, 0, 8)));
+            Check(s.Contains("\"counterbore\"") && s.Contains("\"diameter_mm\":4") && s.Contains("\"distance_mm\":8") && s.Contains("\"counterbore_diameter_mm\":8,\"counterbore_depth_mm\":3"), "counterbore: " + s);
+            s = W(Last(block, Hole(null, 0, 0, 4, 0, 2, 2, 2, 8, 0, 8)));
+            Check(s.Contains("\"countersink_diameter_mm\":8,\"countersink_angle_deg\":90") && s.Contains("\"tip_angle_deg\":180"), "countersink with a flat floor: " + s);
+            s = Reason(Last(block, Hole(null, 0, 0, 4, 0, 2, 2, 2, 8, 3, 9, 0, 9)));
+            Check(s.Contains("its section"), "any other section: " + s);
+            s = Reason(Last(block, Hole(delegate(HoleData h) { h.Positions[0][0] = 0.02; }, 0, 0, 2, 0, 2, 6, 0, 6)));
+            Check(s.Contains("does not start"), "a section away from the positions: " + s);
+            s = Reason(Last(block, Hole(delegate(HoleData h) { h.Positions.Add(new[] { 0.03, 0.01, 0.005 }); }, 0, 0, 2, 0, 2, 6, 0, 6)));
+            Check(s.Contains("one flat face"), "positions at different heights: " + s);
+            ExportContext ctx = new ExportContext();
+            Timeline.Build(new[] { block, Hole(delegate(HoleData h) { h.Thread = true; }, 0, 0, 2, 0, 2, 6, 0, 6) }, "Default", ctx);
+            Check(ctx.Warnings.Count == 1 && ctx.Warnings[0].Contains("Hole1") && ctx.Warnings[0].Contains("thread"), "a thread that is left out is named");
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

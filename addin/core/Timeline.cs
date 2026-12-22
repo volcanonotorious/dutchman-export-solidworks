@@ -58,7 +58,7 @@ namespace Dutchman.Export
         {
             JArr timeline = new JArr();
             HashSet<string> listed = new HashSet<string>();
-            PartTranslator translator = new PartTranslator();
+            PartTranslator translator = new PartTranslator(ctx);
             // SolidWorks makes the three built-in planes before the origin.
             int origin = -1;
             for (int i = 0; i < tree.Count && origin < 0; i++) if (tree[i].Type == Origin) origin = i;
