@@ -46,6 +46,9 @@ the part back for a moment and then forward again. SolidWorks can then ask to sa
 |---|---|---|
 | Sketches | Lines, arcs, circles, and points, with construction marked | Splines, ellipses, text, and 3D sketches |
 | Extrudes | Bosses and cuts: to a depth, through all (cuts only), from the middle, and both ways. A draft and picked bodies work too | Thin walls, picked contours, another start than the sketch plane, a picked direction, and "up to" ends |
+| Revolves | One full turn around a sketch line, a reference axis, or a straight edge | Part of a turn |
+| Fillets | A constant radius on picked edges, also one for each edge | Variable radius, face fillets, and setbacks |
+| Chamfers | Two equal sides on picked edges | Unequal sides, and corners |
 
 Folders, the origin, and the built-in planes are not features. The program prints each one it passed over.
 
