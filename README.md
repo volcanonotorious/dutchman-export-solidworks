@@ -13,15 +13,30 @@ It reads the features below and leaves out every other one by name, with the rea
 |---|---|
 | `addin/core/` | Pure logic: units (m to mm, radians to degrees), JSON, the timeline, parameters, and the translation of each feature. Compiles without SolidWorks. |
 | `addin/solidworks/` | Reads the open part through SolidWorks' API. Builds only where SolidWorks is installed. |
+| `addin/button/` | The add-in: the button, the progress window, and what happens after a press. |
 | `addin/batch/` | `dutchman-export-solidworks-batch.exe`: attaches to the running SolidWorks and writes the open part's model. |
 | `addin/tests/` | Unit tests for `addin/core` (a small runner, no test framework). |
 | `model-schema/model.schema.json` | The neutral model (`dutchman-export.model/1`), shared with the other exporters. |
 | `crates/solidcraft-emit` | Model JSON to SolidCraft script. Shared with the other exporters, unchanged. |
 | `crates/dutchman-export-solidworks` | The module program (`info`, `install-addin`, `open-docs`, `emit`, `build`, `validate`). |
 
+## Install
+
+Close SolidWorks, open PowerShell with "Run as administrator", and run:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts/install.ps1
+```
+
+It compiles the add-in against the SolidWorks on this computer, copies it to `Program Files\Dutchman\export-solidworks`, and
+adds it to SolidWorks' list of add-ins. A failed install says why and keeps an earlier version. `-Uninstall` removes it.
+
 ## Use
 
-Open a part in SolidWorks, then run:
+Open a part and press **Export to SolidCraft** on the Dutchman tab. Choose where to save. The add-in writes the model and the
+script. With SolidCraft installed, it also builds the design. Then it compares every body with SolidWorks.
+
+Without the add-in, open a part in SolidWorks, then run:
 
 ```
 dutchman-export-solidworks-batch.exe OUT-BASE
