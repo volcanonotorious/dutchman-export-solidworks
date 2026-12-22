@@ -14,6 +14,9 @@ namespace Dutchman.Export
         private readonly Dictionary<int, JObj> _done = new Dictionary<int, JObj>();
         private readonly BodyNames _bodies = new BodyNames();
         private readonly ExportContext _ctx;
+        // The base flange's sketch and thickness in meters, once there is one.
+        private SketchFrame _sheet;
+        private double _thickness;
 
         public PartTranslator(ExportContext ctx) { _ctx = ctx; }
 
@@ -34,6 +37,11 @@ namespace Dutchman.Export
             if (item.Data is HoleData) return Hole(item, (HoleData)item.Data, id);
             // Only the shape's own features are in the model. A feature that uses an axis carries the axis's place itself.
             if (item.Type == "RefAxis") throw new InvalidOperationException("the model has no reference axes. Features that use this one are not affected");
+            if (item.Type == "SheetMetal") throw new InvalidOperationException("it only holds the settings of the sheet, which are exported with its base flange");
+            if (item.Type == "Hem") throw new InvalidOperationException("hems are not translated yet: SolidWorks can keep a hem inside the outline of the sheet, and the model has no such setting");
+            if (item.Type == "CornerRelief") throw new InvalidOperationException("how the corners of flanges meet is not translated yet");
+            if (item.Data is BaseFlangeData) return BaseFlange(item, (BaseFlangeData)item.Data, id);
+            if (item.Data is EdgeFlangeData) return EdgeFlange(item, (EdgeFlangeData)item.Data, id);
             if (item.Data is ShellData) return Shell(item, (ShellData)item.Data, id);
             if (item.Data is SectionFeatureData) return item.Type.StartsWith("Blend") ? Loft(item, (SectionFeatureData)item.Data, id) : Sweep(item, (SectionFeatureData)item.Data, id);
             if (item.Data is PatternData) return Pattern(item, (PatternData)item.Data, id);
@@ -48,7 +56,7 @@ namespace Dutchman.Export
         /// <summary>A feature that is part of the shape was left out.</summary>
         public void LeftOut(TreeItem item)
         {
-            if (!Timeline.IsSketch(item) && item.Type != "RefPlane" && item.Type != "RefAxis" && item.Type != "Helix") _bodies.Lose(item.Name + " is left out");
+            if (!Timeline.IsSketch(item) && item.Type != "RefPlane" && item.Type != "RefAxis" && item.Type != "Helix" && item.Type != "SheetMetal") _bodies.Lose(item.Name + " is left out");
         }
 
         // ---- sketches ----
@@ -261,6 +269,73 @@ namespace Dutchman.Export
             if (h.Thread) _ctx.Warn(item.Name + ": the hole is exported without its thread");
             return feature;
         }
+
+        // ---- sheet metal ----
+
+        private JObj BaseFlange(TreeItem item, BaseFlangeData b, string id)
+        {
+            if (!_bodies.None) throw new InvalidOperationException("it is not the first shape of the part, which is not translated yet");
+            // On a real part, "reverse" put the sheet on the side the sketch faces. The other setting was not seen yet.
+            if (!b.Reversed) throw new InvalidOperationException("which side of its sketch the sheet is on is not confirmed for this setting yet");
+            if (!b.UsesKFactor) throw new InvalidOperationException("its bends do not unfold by a K factor, which is not translated yet");
+            if (!(b.Thickness > 0)) throw new InvalidOperationException("its thickness is not a positive length");
+            SketchBuilder sketch = SketchOf(item);
+            JArr profiles = sketch.DefaultProfiles();
+            if (profiles.Count != 1) throw new InvalidOperationException("its sketch has more than one region, which is not translated");
+            _bodies.Made(item.Name);
+            _sheet = sketch.Frame;
+            _thickness = b.Thickness;
+            return Feature(id, item, "sheet_face").Add("sketch", sketch.Id).Add("profiles", profiles).Add("thickness_mm", Units.MToMm(b.Thickness))
+                .Add("bend_radius_mm", Units.MToMm(b.BendRadius)).Add("k_factor", b.KFactor).Add("flip", false).Add("body_name", item.Name);
+        }
+
+        /// <summary>
+        /// A flange that stands upright along the whole of one edge of the base flange. That is the one kind that was
+        /// compared with a real part. Everything else is refused by its own reason.
+        /// </summary>
+        private JObj EdgeFlange(TreeItem item, EdgeFlangeData f, string id)
+        {
+            if (f.Odd != null) throw new InvalidOperationException(f.Odd);
+            if (_sheet == null) throw new InvalidOperationException("its base flange is left out");
+            if (f.Edges != 1) throw new InvalidOperationException("it has " + f.Edges + " edges, and how their corners meet is not translated yet");
+            if (Math.Abs(f.Angle - Math.PI / 2) > 1e-9) throw new InvalidOperationException("its angle is not 90 degrees, which is not translated yet");
+            if (f.LengthType != 1 || f.MeasuredFrom != 1) throw new InvalidOperationException("its length is not measured from the outer corner, which is not translated yet");
+            if (f.Position != 1 || f.PositionOffset) throw new InvalidOperationException("it does not stand inside the outline of the sheet, which is not translated yet");
+            double[] a = _sheet.ToSketch(f.EdgeStart), b = _sheet.ToSketch(f.EdgeEnd);
+            if (Math.Abs(a[2] - _thickness) > 1e-9 || Math.Abs(b[2] - _thickness) > 1e-9) throw new InvalidOperationException("its edge is not on the front of the base flange, which is not translated yet");
+
+            // SolidWorks draws the outline of the flange in a sketch, which can be edited to any shape.
+            SketchData outline = null;
+            foreach (TreeItem child in item.Children)
+            {
+                SketchData data = child.Data as SketchData;
+                if (data == null) continue;
+                if (outline != null) throw new InvalidOperationException("it uses more than one sketch");
+                outline = data;
+            }
+            if (outline == null) throw new InvalidOperationException("the sketch of its outline was not found");
+            SketchFrame frame = SketchFrame.FromModelToSketch(outline.ModelToSketch);
+            double height = f.Length - _thickness;
+            double[] top = Geo.Cross(_sheet.X, _sheet.Y);
+            List<double[]> corners = new List<double[]> { f.EdgeStart, f.EdgeEnd, Above(f.EdgeStart, top, height), Above(f.EdgeEnd, top, height) };
+            int lines = 0;
+            foreach (SketchCurve c in outline.Curves)
+            {
+                if (c.Construction) continue;
+                lines++;
+                if (c.Kind != "swSketchLINE" || !IsCorner(corners, frame.ToPart(c.Start)) || !IsCorner(corners, frame.ToPart(c.End))) lines = 99;
+            }
+            if (lines != 4) throw new InvalidOperationException("its outline is not a plain rectangle along the whole edge, which is not translated yet");
+            if (_bodies.Changed(item.Name, f.Body) != null && _bodies.Several) throw new InvalidOperationException("it changes one of several bodies, which is not translated yet");
+            double[] middle = { (f.EdgeStart[0] + f.EdgeEnd[0]) / 2, (f.EdgeStart[1] + f.EdgeEnd[1]) / 2, (f.EdgeStart[2] + f.EdgeEnd[2]) / 2 };
+            return Feature(id, item, "sheet_flange").Add("parameters", new JObj().Add("type", "edge").Add("name", item.Name).Add("edges", new JArr(Point(middle)))
+                .Add("height", Units.MToMm(f.Length)).Add("angle", 90).Add("radius", Units.MToMm(f.BendRadius)).Add("position", "inside").Add("height_from", "outer")
+                .Add("flip", false).Add("bend_relief_shape", "tear"));
+        }
+
+        private static double[] Above(double[] p, double[] way, double by) { return new[] { p[0] + way[0] * by, p[1] + way[1] * by, p[2] + way[2] * by }; }
+
+        private static bool IsCorner(List<double[]> corners, double[] p) { return corners.Exists(delegate(double[] c) { return Geo.Close(c, p, 1e-9); }); }
 
         // ---- patterns ----
 

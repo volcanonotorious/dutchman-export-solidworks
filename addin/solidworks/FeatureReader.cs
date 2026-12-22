@@ -36,6 +36,9 @@ namespace Dutchman.Export.Sw
                 case "SweepCut": return Sweep(f.GetDefinition() as ISweepFeatureData);
                 case "Blend":
                 case "BlendCut": return Loft(f.GetDefinition() as ILoftFeatureData);
+                case "SMBaseFlange": return BaseFlange(f.GetDefinition() as IBaseFlangeFeatureData);
+                case "EdgeFlange": return EdgeFlange(f.GetDefinition() as IEdgeFlangeFeatureData);
+                case "BreakCorner": return BreakCorner(f.GetDefinition() as IBreakCornerFeatureData);
                 case "LPattern": return LinearPattern(f.GetDefinition() as ILinearPatternFeatureData);
                 case "CirPattern": return CircularPattern(f.GetDefinition() as ICircularPatternFeatureData);
                 default: return null;
@@ -253,6 +256,64 @@ namespace Dutchman.Export.Sw
                 foreach (IBody2 body in Items(d.FeatureScopeBodies)) h.ScopeBodies.Add(body.Name);
             });
             return h;
+        }
+
+        // ---- sheet metal ----
+
+        private BaseFlangeData BaseFlange(IBaseFlangeFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            CustomBendAllowance allowance = (CustomBendAllowance)d.GetCustomBendAllowance();
+            return new BaseFlangeData
+            {
+                Thickness = d.Thickness, BendRadius = d.BendRadius, KFactor = d.KFactor, Reversed = d.ReverseDirection,
+                UsesKFactor = allowance != null && allowance.Type == (int)swBendAllowanceTypes_e.swBendAllowanceKFactor
+            };
+        }
+
+        private EdgeFlangeData EdgeFlange(IEdgeFlangeFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            EdgeFlangeData f = new EdgeFlangeData
+            {
+                BendRadius = d.BendRadius, Length = d.OffsetDistance, Angle = d.BendAngle, LengthType = d.OffsetType, MeasuredFrom = d.OffsetDimType,
+                Position = d.PositionType, PositionOffset = d.UsePositionOffset
+            };
+            if (d.UsePositionTrimSideBends) f.Odd = "it trims the bends beside it, which is not translated";
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                f.Edges = d.GetEdgeCount();
+                if (d.OffsetReference != null || d.AngleReference != null) f.Odd = "it goes up to something else in the part, which is not translated";
+                if (f.Edges != 1) return;
+                IEdge edge = (IEdge)Items(d.Edges).First();
+                f.Body = ((IBody2)edge.GetBody()).Name;
+                f.EdgeStart = Along(edge, 0);
+                f.EdgeEnd = Along(edge, 1);
+            });
+            return f;
+        }
+
+        /// <summary>A rounded corner of a sheet is a fillet on the short edge there.</summary>
+        private EdgeFeatureData BreakCorner(IBreakCornerFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            EdgeFeatureData f = new EdgeFeatureData();
+            // 0 rounds the corner. That was confirmed on a real part.
+            if (d.BreakType != 0) f.Odd = "it does not round the corners, which is not translated yet";
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                object[] picked = Items(d.Entities).ToArray();
+                if (picked.Length != d.GetEntitiesCount()) f.Odd = "not every corner it picks could be read";
+                foreach (object entity in picked)
+                {
+                    IEdge edge = entity as IEdge;
+                    if (edge == null) { f.Odd = "it picks whole faces instead of corners, which is not translated yet"; return; }
+                    EdgePick pick = Pick(edge);
+                    pick.Radius = d.Distance;
+                    f.Edges.Add(pick);
+                }
+            });
+            return f;
         }
 
         // ---- patterns ----

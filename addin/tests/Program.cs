@@ -27,6 +27,7 @@ namespace Dutchman.Export.Tests
             SweepAndShellTests();
             ModuleProgramTests();
             AssemblyTests();
+            SheetMetalTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -517,6 +518,53 @@ namespace Dutchman.Export.Tests
             }, "Sub-1/");
             s = W(a.Build(new JArr(sub)).Get("refusals"));
             Check(s.Contains("Sub-1/Concentric1 (MateConcentric): mates") && s.Contains("Sub-1/Cut-Extrude1 (Cut): features of an assembly") && s.Split('\n').Length == 1 && !s.Contains("Plane") && !s.Contains("Comments"), "what an assembly leaves out: " + s);
+        }
+
+        private static TreeItem BaseFlange(Action<BaseFlangeData> change)
+        {
+            TreeItem item = Extrude(1, "Base-Flange1", "SMBaseFlange", null);
+            BaseFlangeData b = new BaseFlangeData { Thickness = 0.002, BendRadius = 0.001, KFactor = 0.44, UsesKFactor = true, Reversed = true };
+            if (change != null) change(b);
+            item.Data = b;
+            return item;
+        }
+
+        /// <summary>A flange on the edge from (0, 0) to (40, 0) mm, on the front of the 2 mm sheet, drawn as an upright rectangle.</summary>
+        private static TreeItem EdgeFlange(double drawnHeight, Action<EdgeFlangeData> change)
+        {
+            TreeItem sketch = Item(95, "Sketch9", "ProfileFeature"), item = Item(96, "Edge-Flange1", "EdgeFlange", sketch);
+            // x along the edge, y straight up, and the origin on the edge's start.
+            SketchData outline = new SketchData { ModelToSketch = new double[] { 1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -0.002, 0, 1 } };
+            double h = drawnHeight;
+            outline.Curves.AddRange(new[] { Line(0, 0, 0.04, 0), Line(0.04, 0, 0.04, h), Line(0.04, h, 0, h), Line(0, h, 0, 0) });
+            sketch.Data = outline;
+            EdgeFlangeData f = new EdgeFlangeData
+            {
+                Edges = 1, EdgeStart = new[] { 0.04, 0, 0.002 }, EdgeEnd = new[] { 0, 0, 0.002 }, Body = "Base-Flange1", BendRadius = 0.001, Length = 0.02,
+                Angle = Math.PI / 2, LengthType = 1, MeasuredFrom = 1, Position = 1
+            };
+            if (change != null) change(f);
+            item.Data = f;
+            return item;
+        }
+
+        private static void SheetMetalTests()
+        {
+            string s = W(Last(BaseFlange(null)));
+            Check(s.Contains("\"thickness_mm\":2,\"bend_radius_mm\":1,\"k_factor\":0.44,\"flip\":false,\"body_name\":\"Base-Flange1\""), "base flange: " + s);
+            Check(Reason(Last(BaseFlange(delegate(BaseFlangeData b) { b.Reversed = false; }))).Contains("which side"), "a sheet on a side that was not confirmed");
+            Check(Reason(Last(BaseFlange(delegate(BaseFlangeData b) { b.UsesKFactor = false; }))).Contains("K factor"), "a sheet with a bend table");
+            Check(Reason(Last(Extrude(3, "Block", "Extrusion", null), BaseFlange(null))).Contains("not the first shape"), "a second base flange");
+
+            s = W(Last(BaseFlange(null), EdgeFlange(0.018, null)));
+            Check(s.Contains("\"edges\":[[20,0,2]],\"height\":20,\"angle\":90,\"radius\":1,\"position\":\"inside\",\"height_from\":\"outer\""), "edge flange: " + s);
+            s = Reason(Last(BaseFlange(null), EdgeFlange(0.015, null)));
+            Check(s.Contains("plain rectangle"), "an outline that was edited: " + s);
+            Check(Reason(Last(BaseFlange(null), EdgeFlange(0.018, delegate(EdgeFlangeData f) { f.Edges = 2; }))).Contains("2 edges"), "a flange on two edges");
+            Check(Reason(Last(BaseFlange(null), EdgeFlange(0.018, delegate(EdgeFlangeData f) { f.Position = 2; }))).Contains("inside the outline"), "a flange in another position");
+            Check(Reason(Last(BaseFlange(null), EdgeFlange(0.018, delegate(EdgeFlangeData f) { f.Angle = 1; }))).Contains("90 degrees"), "a slanted flange");
+            Check(Reason(Last(BaseFlange(null), EdgeFlange(0.018, delegate(EdgeFlangeData f) { f.EdgeStart[2] = f.EdgeEnd[2] = 0; }))).Contains("front"), "a flange on the back");
+            Check(Reason(Last(BaseFlange(null), Item(97, "Hem1", "Hem"))).Contains("hems"), "a hem");
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

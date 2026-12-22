@@ -170,4 +170,33 @@ namespace Dutchman.Export
         /// <summary>The name of the body, as it was just before the shell.</summary>
         public string Body;
     }
+
+    /// <summary>What SolidWorks says about the first flange of a sheet metal part, as plain values.</summary>
+    public sealed class BaseFlangeData
+    {
+        /// <summary>In meters.</summary>
+        public double Thickness, BendRadius;
+        public double KFactor;
+        /// <summary>The bends unfold by the K factor, and not by a table or a fixed length.</summary>
+        public bool UsesKFactor;
+        public bool Reversed;
+    }
+
+    /// <summary>What SolidWorks says about an edge flange, as plain values.</summary>
+    public sealed class EdgeFlangeData
+    {
+        /// <summary>Why this flange cannot be translated, when the reader already sees that.</summary>
+        public string Odd;
+        public int Edges;
+        /// <summary>The ends of the picked edge, in meters.</summary>
+        public double[] EdgeStart, EdgeEnd;
+        public string Body;
+        /// <summary>In meters.</summary>
+        public double BendRadius, Length;
+        /// <summary>In radians.</summary>
+        public double Angle;
+        /// <summary>IEdgeFlangeFeatureData's OffsetType, OffsetDimType, and PositionType, as they are.</summary>
+        public int LengthType, MeasuredFrom, Position;
+        public bool PositionOffset;
+    }
 }

@@ -89,7 +89,8 @@ namespace Dutchman.Export
             }
             foreach (TreeItem child in item.Children)
             {
-                if (child.Problem != null || IsSketch(child)) Add(timeline, listed, translator, child, configuration, ctx);
+                // The sketches of a flat pattern only show the unfolded sheet.
+                if (child.Problem != null || IsSketch(child) && item.Type != "FlatPattern") Add(timeline, listed, translator, child, configuration, ctx);
                 else ctx.Warn(item.Name + ": " + child.Name + " (" + child.Type + ") is part of this feature and is not listed on its own");
             }
             Add(timeline, listed, translator, item, configuration, ctx);
