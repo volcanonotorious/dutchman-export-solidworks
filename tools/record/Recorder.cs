@@ -320,7 +320,8 @@ namespace Dutchman.Export.Record
                 int n = (int)Get(m, "IEquationMgr", "GetCount");
                 for (int i = 0; i < n; i++)
                     list.Add(new JObj().Add("equation", Ask(m, "IEquationMgr", "Equation", i)).Add("global", Ask(m, "IEquationMgr", "GlobalVariable", i))
-                        .Add("value", Ask(m, "IEquationMgr", "Value", i)).Add("suppressed", Ask(m, "IEquationMgr", "Suppression", i)));
+                        .Add("value", Ask(m, "IEquationMgr", "Value", i)).Add("suppressed", Ask(m, "IEquationMgr", "Suppression", i))
+                        .Add("disabled", Ask(m, "IEquationMgr", "Disabled", i)).Add("angle_unit", Ask(m, "IEquationMgr", "AngularEquationUnits")));
             }
             catch (Exception ex) { list.Add(Error(ex)); }
             return list;
