@@ -25,6 +25,7 @@ namespace Dutchman.Export.Tests
             HoleFeatureTests();
             PatternTests();
             SweepAndShellTests();
+            ModuleProgramTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -472,6 +473,22 @@ namespace Dutchman.Export.Tests
             data.Direction = 0;
             data.OtherThicknesses = 1;
             Check(Reason(Last(block, shell)).Contains("thickness of their own"), "a shell with several thicknesses");
+        }
+
+        private static void ModuleProgramTests()
+        {
+            Check(ModuleProgram.Quote("a b") == "\"a b\"", "an argument with a space");
+            Check(ModuleProgram.Quote("C:\\out folder\\") == "\"C:\\out folder\\\\\"", "a folder that ends with a backslash: " + ModuleProgram.Quote("C:\\out folder\\"));
+            Check(ModuleProgram.Quote("a\\\"b") == "\"a\\\\\\\"b\"", "a quote after a backslash: " + ModuleProgram.Quote("a\\\"b"));
+
+            ExportResult r = new ExportResult { ModelPath = "P.model.json" };
+            string s = r.Summary();
+            Check(s.StartsWith("There is no SolidCraft design yet.") && !s.Contains("Script:") && !s.Contains("Checked"), "only a model: " + s);
+            r.DesignPath = "P.sc";
+            r.Matches = false;
+            for (int i = 0; i < 25; i++) r.Messages.Add("message " + i);
+            s = r.Summary();
+            Check(s.StartsWith("Open this design in SolidCraft: P.sc") && s.Contains("do NOT match") && s.Contains("and 5 more") && !s.Contains("message 20"), "a design that does not match: " + s);
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

@@ -30,7 +30,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Install the SolidWorks add-in (there is none yet).
+    /// Install the SolidWorks add-in.
     InstallAddin {
         /// Install into this folder.
         #[arg(long)]

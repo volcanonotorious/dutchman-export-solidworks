@@ -20,15 +20,20 @@ if (-not $SolidWorksPath) {
   if (-not $running) { throw 'SolidWorks is not running; start it, or pass -SolidWorksPath with the folder that holds SLDWORKS.exe' }
   $SolidWorksPath = Split-Path $running.Path
 }
-$links = foreach ($name in 'SolidWorks.Interop.sldworks.dll', 'SolidWorks.Interop.swconst.dll') {
+$links = foreach ($name in 'SolidWorks.Interop.sldworks.dll', 'SolidWorks.Interop.swconst.dll', 'SolidWorks.Interop.swpublished.dll') {
   $dll = Join-Path $SolidWorksPath "api\redist\$name"
   if (-not (Test-Path $dll)) { throw "$name was not found in $SolidWorksPath\api\redist" }
   Write-Host "using $name $((Get-Item $dll).VersionInfo.FileVersion)"
   # /link copies only the types we use into our program, so no SolidWorks file ends up beside it.
   "/link:$dll"
 }
-$sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'solidworks') -Filter *.cs | % { $_.FullName }) + (Join-Path $PSScriptRoot 'batch\Program.cs')
+$reader = @(Get-ChildItem (Join-Path $PSScriptRoot 'solidworks') -Filter *.cs | % { $_.FullName })
+$button = @(Get-ChildItem (Join-Path $PSScriptRoot 'button') -Filter *.cs | % { $_.FullName })
 $exe = Join-Path $Out 'dutchman-export-solidworks-batch.exe'
-& $csc /nologo /langversion:5 /target:exe /platform:x64 /out:$exe /warn:4 /r:Microsoft.CSharp.dll $links $core $sources
+& $csc /nologo /langversion:5 /target:exe /platform:x64 /out:$exe /warn:4 /r:Microsoft.CSharp.dll $links $core $reader (Join-Path $PSScriptRoot 'batch\Program.cs')
 if ($LASTEXITCODE -ne 0) { throw 'the exporter did not compile' }
 Write-Output "built $exe"
+$dll = Join-Path $Out 'dutchman-export-solidworks.dll'
+& $csc /nologo /langversion:5 /target:library /platform:x64 /out:$dll /warn:4 /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll $links $core $reader $button
+if ($LASTEXITCODE -ne 0) { throw 'the add-in did not compile' }
+Write-Output "built $dll"

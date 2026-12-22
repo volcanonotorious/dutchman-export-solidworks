@@ -61,7 +61,7 @@ namespace Dutchman.Export.Sw
 
     /// <summary>
     /// A log of what is asked of SolidWorks, written to disk before it is asked. If SolidWorks stops, the last line says
-    /// where. Without Open it writes nothing.
+    /// where. Without Open it writes nothing. Shown, when set, gets each step too.
     /// </summary>
     public static class CallLog
     {
@@ -69,8 +69,11 @@ namespace Dutchman.Export.Sw
 
         public static void Open(string path) { _file = new StreamWriter(path, true); }
 
+        public static Action<string> Shown;
+
         public static void Step(string what)
         {
+            if (Shown != null) Shown(what);
             if (_file == null) return;
             _file.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + " " + what);
             _file.Flush();

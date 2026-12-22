@@ -41,7 +41,7 @@ fn info_matches_the_module_contract() {
 }
 
 #[test]
-fn install_addin_says_that_there_is_no_addin_yet() {
+fn install_addin_without_the_release_package_says_so() {
     let out = bin()
         .args(["install-addin", "--json"])
         .output()
@@ -49,7 +49,9 @@ fn install_addin_says_that_there_is_no_addin_yet() {
     assert!(out.status.success());
     let v: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(v["installed"], false);
-    assert!(v["reason"].as_str().is_some_and(|r| r.contains("add-in")));
+    assert!(v["reason"]
+        .as_str()
+        .is_some_and(|r| r.contains("install.ps1")));
 }
 
 #[test]

@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Text;
 using SolidWorks.Interop.sldworks;
-using SolidWorks.Interop.swconst;
 
 namespace Dutchman.Export.Sw
 {
@@ -33,13 +32,13 @@ namespace Dutchman.Export.Sw
                 ISldWorks app = RunningSolidWorks.Attach();
                 Console.WriteLine("solidworks " + app.RevisionNumber());
                 IModelDoc2 doc = (IModelDoc2)app.ActiveDoc;
-                if (doc == null || doc.GetType() != (int)swDocumentTypes_e.swDocPART)
+                if (doc == null || !Reader.Reads(doc.GetType()))
                 {
                     Console.Error.WriteLine("error: open a part in SolidWorks first");
                     return 4;
                 }
-                PartReader reader = new PartReader(app, doc);
-                JObj model = reader.Read();
+                ExportContext context;
+                JObj model = Reader.Read(app, doc, out context);
                 string script = DesignFiles.FreeScriptPath(Path.GetFullPath(outBase));
                 string path = script.Substring(0, script.Length - ".solidcraft.json".Length) + ".model.json";
                 File.WriteAllText(path, Json.Write(model, true) + "\n", new UTF8Encoding(false));
@@ -47,8 +46,8 @@ namespace Dutchman.Export.Sw
                 Console.WriteLine("model " + Path.GetFileName(path));
                 Console.WriteLine("features " + ((JArr)model.Get("timeline")).Count);
                 Console.WriteLine("parameters " + ((JArr)model.Get("parameters")).Count);
-                foreach (string item in reader.Context.NotFeatures) Console.WriteLine("not a feature " + item);
-                foreach (string warning in reader.Context.Warnings) Console.WriteLine("warning " + warning);
+                foreach (string item in context.NotFeatures) Console.WriteLine("not a feature " + item);
+                foreach (string warning in context.Warnings) Console.WriteLine("warning " + warning);
                 return 0;
             }
             catch (InvalidOperationException ex)
