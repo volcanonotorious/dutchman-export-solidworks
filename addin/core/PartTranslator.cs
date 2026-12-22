@@ -35,7 +35,7 @@ namespace Dutchman.Export
             // Only the shape's own features are in the model. A feature that uses an axis carries the axis's place itself.
             if (item.Type == "RefAxis") throw new InvalidOperationException("the model has no reference axes. Features that use this one are not affected");
             if (item.Data is ShellData) return Shell(item, (ShellData)item.Data, id);
-            if (item.Data is SectionFeatureData) return Sweep(item, (SectionFeatureData)item.Data, id);
+            if (item.Data is SectionFeatureData) return item.Type.StartsWith("Blend") ? Loft(item, (SectionFeatureData)item.Data, id) : Sweep(item, (SectionFeatureData)item.Data, id);
             if (item.Data is PatternData) return Pattern(item, (PatternData)item.Data, id);
             return null;
         }
@@ -178,6 +178,29 @@ namespace Dutchman.Export
             JObj feature = Feature(id, item, "sweep").Add("sketch", profile.Id).Add("profiles", profiles).Add("path_sketch", path.Id).Add("path", path.Path(profile.Frame))
                 .Add("orientation", "perpendicular").Add("operation", cut ? "cut" : separate ? "new" : "join");
             AddBodies(feature, item, s, separate);
+            return feature;
+        }
+
+        // ---- lofts ----
+
+        private JObj Loft(TreeItem item, SectionFeatureData l, string id)
+        {
+            bool cut = item.Type == "BlendCut";
+            if (l.Odd != null) throw new InvalidOperationException(l.Odd);
+            CheckProfileFeature(l, cut, l.IsBoss);
+            // With two sections the sides are straight. With more, how they curve in between is up to each program.
+            if (l.Sections.Count != 2) throw new InvalidOperationException("it has " + l.Sections.Count + " sections, and only lofts between two are translated yet");
+            JArr sections = new JArr();
+            foreach (int? section in l.Sections)
+            {
+                SketchBuilder sketch = SketchById(section, "the sketch of a section");
+                JArr profiles = sketch.DefaultProfiles();
+                if (profiles.Count != 1) throw new InvalidOperationException("a section has more than one region, which is not translated");
+                sections.Add(new JObj().Add("sketch", sketch.Id).Add("profiles", profiles));
+            }
+            bool separate = !cut && (!l.Merge || _bodies.None);
+            JObj feature = Feature(id, item, "loft").Add("sections", sections).Add("operation", cut ? "cut" : separate ? "new" : "join");
+            AddBodies(feature, item, l, separate);
             return feature;
         }
 

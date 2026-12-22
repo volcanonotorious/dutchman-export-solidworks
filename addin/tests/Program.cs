@@ -422,6 +422,13 @@ namespace Dutchman.Export.Tests
             return item;
         }
 
+        private static SketchData Round(double height, double radius)
+        {
+            SketchData s = new SketchData { ModelToSketch = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -height, 1 } };
+            s.Curves.Add(new SketchCurve { Kind = "swSketchARC", Circle = true, Center = new[] { 0.0, 0, 0 }, Radius = radius, Start = new[] { radius, 0, 0 }, End = new[] { radius, 0, 0 } });
+            return s;
+        }
+
         private static void SweepAndShellTests()
         {
             // The curves come in another order than the path runs, and the arc turns counter-clockwise from (30, 0) to (40, 10).
@@ -440,6 +447,19 @@ namespace Dutchman.Export.Tests
             Check(s.Contains("path is left out"), "a path that is not a sketch in the model: " + s);
             s = Reason(Last(Sweep(delegate(SectionFeatureData d) { d.Odd = "twisted"; }, Line(0, 0, 0.03, 0))));
             Check(s.Contains("twisted"), "what the reader refuses: " + s);
+
+            // A loft from the circle to another one, 30 mm away.
+            TreeItem first = Item(81, "First", "ProfileFeature"), second = Item(84, "Second", "ProfileFeature"), loft = Item(85, "Loft1", "Blend", first, second);
+            first.Data = Round(0, 0.002);
+            second.Data = Round(0.03, 0.004);
+            SectionFeatureData l = new SectionFeatureData { IsBoss = true, Merge = true, Scoped = true };
+            l.Sections.Add(81);
+            l.Sections.Add(84);
+            loft.Data = l;
+            s = W(Last(loft));
+            Check(s.Contains("\"sections\":[{\"sketch\":\"t1\"") && s.Contains("\"operation\":\"new\",\"body_name\":\"Loft1\""), "loft: " + s);
+            l.Sections.Add(81);
+            Check(Reason(Last(loft)).Contains("3 sections"), "a loft through three sections");
 
             TreeItem block = Extrude(1, "Block", "Extrusion", null), shell = Item(90, "Shell1", "Shell");
             ShellData data = new ShellData { Thickness = 0.0015, Body = "Block" };

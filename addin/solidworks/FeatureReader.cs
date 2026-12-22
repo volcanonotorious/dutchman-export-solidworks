@@ -34,6 +34,8 @@ namespace Dutchman.Export.Sw
                 case "Shell": return Shell(f.GetDefinition() as IShellFeatureData);
                 case "Sweep":
                 case "SweepCut": return Sweep(f.GetDefinition() as ISweepFeatureData);
+                case "Blend":
+                case "BlendCut": return Loft(f.GetDefinition() as ILoftFeatureData);
                 case "LPattern": return LinearPattern(f.GetDefinition() as ILinearPatternFeatureData);
                 case "CirPattern": return CircularPattern(f.GetDefinition() as ICircularPatternFeatureData);
                 default: return null;
@@ -179,6 +181,33 @@ namespace Dutchman.Export.Sw
                 foreach (IBody2 body in Items(d.FeatureScopeBodies)) s.ScopeBodies.Add(body.Name);
             });
             return s;
+        }
+
+        // ---- lofts ----
+
+        private SectionFeatureData Loft(ILoftFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            SectionFeatureData l = new SectionFeatureData
+            {
+                IsBoss = d.IsBossFeature(), Thin = d.IsThinFeature(), Merge = d.Merge, Scoped = d.FeatureScope, AutoScope = d.AutoSelect
+            };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                if (d.GetGuideCurvesCount() > 0 || d.Centerline != null) l.Odd = "it has guide curves or a center line, which are not translated";
+                else if (d.Close) l.Odd = "it closes on itself, which is not translated";
+                else if (d.StartTangencyType != 0 || d.EndTangencyType != 0) l.Odd = "its ends are shaped in a special way, which is not translated";
+                if (l.Odd != null) return;
+                foreach (object section in Items(d.Profiles))
+                {
+                    IFeature sketch = section as IFeature;
+                    if (sketch == null) { l.Odd = "not all of its sections are sketches, which is not translated yet"; return; }
+                    l.Sections.Add(sketch.GetID());
+                }
+                if (l.Sections.Count != d.GetProfileCount()) l.Odd = "not every section could be read";
+                foreach (IBody2 body in Items(d.FeatureScopeBodies)) l.ScopeBodies.Add(body.Name);
+            });
+            return l;
         }
 
         // ---- shells ----
