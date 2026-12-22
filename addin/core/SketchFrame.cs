@@ -35,6 +35,13 @@ namespace Dutchman.Export
             return new SketchFrame(origin, x, y);
         }
 
+        /// <summary>A point of the part, in meters, in the sketch's own coordinates: along x, along y, and out of the sketch.</summary>
+        public double[] ToSketch(double[] p)
+        {
+            double[] d = { p[0] - OriginMm[0] / 1000, p[1] - OriginMm[1] / 1000, p[2] - OriginMm[2] / 1000 };
+            return new[] { Geo.Dot(d, X), Geo.Dot(d, Y), Geo.Dot(d, Geo.Cross(X, Y)) };
+        }
+
         public JObj Plane()
         {
             JObj plane = new JObj().Add("origin", Vector(OriginMm)).Add("x_dir", Vector(X)).Add("y_dir", Vector(Y));

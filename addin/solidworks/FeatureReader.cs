@@ -26,6 +26,10 @@ namespace Dutchman.Export.Sw
                 case "Extrusion":
                 case "Boss":
                 case "Cut": return Extrude(f.GetDefinition() as IExtrudeFeatureData2);
+                case "Revolution":
+                case "RevCut": return Revolve(f.GetDefinition() as IRevolveFeatureData2);
+                case "Fillet": return Fillet(f.GetDefinition() as ISimpleFilletFeatureData2);
+                case "Chamfer": return Chamfer(f.GetDefinition() as IChamferFeatureData2);
                 default: return null;
             }
         }
@@ -97,6 +101,154 @@ namespace Dutchman.Export.Sw
                 EndCondition = ((swEndConditions_e)d.GetEndCondition(forward)).ToString(), Depth = d.GetDepth(forward),
                 Draft = d.GetDraftWhileExtruding(forward), DraftOutward = d.GetDraftOutward(forward), DraftAngle = d.GetDraftAngle(forward)
             };
+        }
+
+        // ---- revolves ----
+
+        private RevolveData Revolve(IRevolveFeatureData2 d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            RevolveData r = new RevolveData
+            {
+                IsBoss = d.IsBossFeature(), Thin = d.IsThinFeature(), Merge = d.Merge, Scoped = d.FeatureScope, AutoScope = d.AutoSelect,
+                FirstAngle = d.GetRevolutionAngle(true), SecondAngle = d.GetRevolutionAngle(false)
+            };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                r.PickedContours = d.GetContoursCount();
+                foreach (IBody2 body in Items(d.FeatureScopeBodies)) r.ScopeBodies.Add(body.Name);
+                double[] axis = Line(d.Axis);
+                r.AxisStart = axis.Take(3).ToArray();
+                r.AxisEnd = axis.Skip(3).ToArray();
+            });
+            return r;
+        }
+
+        /// <summary>Two points, in the part's coordinates, of a line that was picked: a sketch line, a reference axis, or a straight edge.</summary>
+        private static double[] Line(object picked)
+        {
+            ISketchLine line = picked as ISketchLine;
+            if (line != null)
+            {
+                IMathTransform toPart = (IMathTransform)((ISketchSegment)picked).GetSketch().ModelToSketchTransform.Inverse();
+                return InPart((ISketchPoint)line.GetStartPoint2(), toPart).Concat(InPart((ISketchPoint)line.GetEndPoint2(), toPart)).ToArray();
+            }
+            IFeature feature = picked as IFeature;
+            IRefAxis axis = (feature == null ? picked : feature.GetSpecificFeature2()) as IRefAxis;
+            if (axis != null) return Numbers(axis.GetRefAxisParams()).Take(6).ToArray();
+            IEdge edge = picked as IEdge;
+            if (edge != null && ((ICurve)edge.GetCurve()).IsLine()) return Ends(edge);
+            throw new InvalidOperationException("its axis is not a sketch line, a reference axis, or a straight edge");
+        }
+
+        private static IEnumerable<double> InPart(ISketchPoint p, IMathTransform toPart)
+        {
+            // As in the model, a point is multiplied as a row and then moved.
+            double[] t = Numbers(toPart.ArrayData), at = { p.X, p.Y, p.Z };
+            return Enumerable.Range(0, 3).Select(i => at[0] * t[i] + at[1] * t[3 + i] + at[2] * t[6 + i] + t[9 + i]).ToArray();
+        }
+
+        // ---- fillets and chamfers ----
+
+        private EdgeFeatureData Fillet(ISimpleFilletFeatureData2 d)
+        {
+            // Every other fillet type has its own definition.
+            if (d == null) throw new InvalidOperationException("it is not a fillet with a constant radius, which is not translated yet");
+            EdgeFeatureData f = new EdgeFeatureData { AlongTangents = d.PropagateToTangentFaces };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                if (d.Type != (int)swSimpleFilletType_e.swConstRadiusFillet) f.Odd = "it is not a fillet with a constant radius, which is not translated yet";
+                else if (d.GetLoopCount() > 0 || d.GetFeatureCount() > 0 || d.GetHoldLineCount() > 0) f.Odd = "it picks faces or features instead of edges, which is not translated yet";
+                else if (d.GetSetbackVerticesCount() > 0) f.Odd = "it has setbacks at its corners, which are not translated";
+                else if (d.CurvatureContinuous || d.ConstantWidth || d.AsymmetricFillet || d.ConicTypeForCrossSectionProfile != 0 || d.EnablePartialEdgeParameters)
+                    f.Odd = "its section is not a plain arc along the whole edge, which is not translated";
+                object[] edges = Items(d.Edges).ToArray();
+                if (edges.Length != d.GetEdgeCount()) f.Odd = "not every edge it picks could be read";
+                foreach (object edge in edges)
+                {
+                    EdgePick pick = Pick((IEdge)edge);
+                    pick.Radius = d.IsMultipleRadius ? d.GetRadius(edge) : d.DefaultRadius;
+                    f.Edges.Add(pick);
+                }
+            });
+            return f;
+        }
+
+        private EdgeFeatureData Chamfer(IChamferFeatureData2 d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            EdgeFeatureData c = new EdgeFeatureData { AlongTangents = d.TangentPropagation, ChamferType = ((swChamferType_e)d.Type).ToString() };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                c.Distance = d.GetEdgeChamferDistance(0);
+                c.OtherDistance = d.GetEdgeChamferDistance(1);
+                c.Angle = d.EdgeChamferAngle;
+                if (d.GetFaceCount() > 0 || d.LoopCount > 0) c.Odd = "it picks faces or loops instead of edges, which is not translated yet";
+                object[] edges = Items(d.Edges).ToArray();
+                if (edges.Length != d.GetEdgeCount()) c.Odd = "not every edge it picks could be read";
+                foreach (object edge in edges) c.Edges.Add(Pick((IEdge)edge));
+            });
+            return c;
+        }
+
+        private static EdgePick Pick(IEdge edge)
+        {
+            return new EdgePick { Middle = Along(edge, 0.5), Body = ((IBody2)edge.GetBody()).Name, GoesOn = GoesOn(edge) };
+        }
+
+        private static double[] Ends(IEdge edge) { return Along(edge, 0).Concat(Along(edge, 1)).ToArray(); }
+
+        /// <summary>The point at a part of the way along an edge, from 0 at its start to 1 at its end.</summary>
+        private static double[] Along(IEdge edge, double part) { return Evaluate(edge, part).Take(3).ToArray(); }
+
+        /// <summary>
+        /// The point and then the direction there. An edge's curve can count from another place than the edge does, so the
+        /// way is measured from the edge's start, and the edge's end shows in which direction to go.
+        /// </summary>
+        private static double[] Evaluate(IEdge edge, double part)
+        {
+            ICurve curve = (ICurve)edge.GetCurve();
+            double[] p = Numbers(edge.GetCurveParams2());
+            double start = curve.ReverseEvaluate(p[0], p[1], p[2]), length = p[7] - p[6];
+            foreach (double way in new[] { length, -length })
+            {
+                double[] end = Numbers(curve.Evaluate2(start + way, 1));
+                if (!Geo.Close(end.Take(3).ToArray(), p.Skip(3).Take(3).ToArray(), 1e-7)) continue;
+                double[] at = Numbers(curve.Evaluate2(start + way * part, 1));
+                return at.Take(6).ToArray();
+            }
+            throw new InvalidOperationException("the course of a picked edge could not be followed");
+        }
+
+        /// <summary>Whether another edge goes on smoothly from an end of this one.</summary>
+        private static bool GoesOn(IEdge edge)
+        {
+            foreach (int end in new[] { 0, 1 })
+            {
+                IVertex vertex = (IVertex)(end == 0 ? edge.GetStartVertex() : edge.GetEndVertex());
+                // A closed edge, such as a circle, has no vertex.
+                if (vertex == null) continue;
+                double[] here = Evaluate(edge, end), at = Numbers(vertex.GetPoint());
+                foreach (IEdge other in Items(vertex.GetEdges()))
+                {
+                    if (ReferenceEquals(other, edge)) continue;
+                    foreach (int otherEnd in new[] { 0, 1 })
+                    {
+                        double[] there = Evaluate(other, otherEnd);
+                        if (!Geo.Close(there.Take(3).ToArray(), at, 1e-7)) continue;
+                        double[] cross = Geo.Cross(Unit(here), Unit(there));
+                        if (Math.Sqrt(Geo.Dot(cross, cross)) < 1e-3) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static double[] Unit(double[] evaluated)
+        {
+            double[] d = evaluated.Skip(3).Take(3).ToArray();
+            double length = Math.Sqrt(Geo.Dot(d, d));
+            return d.Select(v => v / length).ToArray();
         }
 
         // ---- helpers ----

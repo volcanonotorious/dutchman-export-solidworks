@@ -20,6 +20,8 @@ namespace Dutchman.Export.Tests
             TimelineTests();
             RolledBackTests();
             ExtrudeFeatureTests();
+            RevolveFeatureTests();
+            EdgeFeatureTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -243,6 +245,68 @@ namespace Dutchman.Export.Tests
             Check(Reason((JObj)timeline[0]).Contains("swSketchSPLINE") && Reason((JObj)timeline[1]).Contains("Sketch101, is left out"), "a sketch with an unknown curve is left out, and so is what uses it");
         }
 
+        private static TreeItem Revolve(double[] axisStart, double[] axisEnd, Action<RevolveData> change)
+        {
+            TreeItem item = Item(1, "Revolve1", "Revolution", Rectangle(101));
+            RevolveData data = new RevolveData { IsBoss = true, FirstAngle = 2 * Math.PI, AxisStart = axisStart, AxisEnd = axisEnd };
+            if (change != null) change(data);
+            item.Data = data;
+            return item;
+        }
+
+        private static void RevolveFeatureTests()
+        {
+            double[] zero = { 0, 0, 0 };
+            string s = W(Last(Revolve(zero, new[] { 0, 0.01, 0 }, null)));
+            Check(s.Contains("\"axis\":{\"type\":\"sketch_line\",\"entity\":\"l4\"},\"angle_deg\":360,\"operation\":\"new\""), "a line of the sketch is the axis: " + s);
+            TreeItem away = Revolve(zero, new[] { 0, -5.0, 0 }, null);
+            foreach (SketchCurve c in ((SketchData)away.Children[0].Data).Curves) { c.Start[0] += 0.01; c.End[0] += 0.01; }
+            s = W(Last(away));
+            Check(s.Contains("\"axis\":{\"type\":\"sketch_axis\",\"axis\":\"y\"}"), "the sketch's own y axis: " + s);
+            s = Reason(Last(Revolve(zero, new[] { 0.01, 0.01, 0 }, null)));
+            Check(s.Contains("not a line of its sketch"), "any other axis: " + s);
+            s = Reason(Last(Revolve(zero, new[] { 0, 0, 0.01 }, null)));
+            Check(s.Contains("not in the plane"), "an axis that leaves the sketch: " + s);
+            s = Reason(Last(Revolve(zero, new[] { 0, 0.01, 0 }, delegate(RevolveData r) { r.FirstAngle = 1; })));
+            Check(s.Contains("full turn"), "a part of a turn: " + s);
+        }
+
+        private static TreeItem Edges(string type, Action<EdgeFeatureData> change, params EdgePick[] edges)
+        {
+            TreeItem item = Item(50, type + "1", type);
+            EdgeFeatureData data = new EdgeFeatureData { AlongTangents = true, ChamferType = "swChamferAngleDistance", Angle = Math.PI / 4, Distance = 0.002 };
+            data.Edges.AddRange(edges);
+            if (change != null) change(data);
+            item.Data = data;
+            return item;
+        }
+
+        private static EdgePick Edge(string body, double x, double radius)
+        {
+            return new EdgePick { Body = body, Middle = new[] { x, 0, 0.005 }, Radius = radius };
+        }
+
+        private static void EdgeFeatureTests()
+        {
+            TreeItem block = Extrude(1, "Block", "Extrusion", null), second = Extrude(2, "Block2", "Boss", null);
+            string s = W(Last(block, Edges("Fillet", null, Edge("Block", 0, 0.001), Edge("Block", 0.04, 0.002))));
+            Check(s.Contains("\"tangent_chain\":true,\"edge_sets\":[{\"radius_mm\":1,\"edges\":[{\"point\":[0,0,5]}]},{\"radius_mm\":2,\"edges\":[{\"point\":[40,0,5]}]}]}"), "a radius for each edge: " + s);
+            s = W(Last(block, second, Edges("Fillet", null, Edge("Block", 0, 0.001))));
+            Check(s.Contains("\"body\":\"Block\""), "with several bodies the fillet's body is named: " + s);
+            s = Reason(Last(block, Edges("Fillet", delegate(EdgeFeatureData f) { f.Odd = "it varies"; }, Edge("Block", 0, 0.001))));
+            Check(s == "it varies", "an odd fillet: " + s);
+            s = Reason(Last(block, second, Edges("Fillet", null, Edge("Block", 0, 0.001), Edge("Block2", 0, 0.001))));
+            Check(s.Contains("several bodies"), "a fillet on two bodies: " + s);
+            s = W(Last(block, Edges("Chamfer", null, Edge("Block", 0, 0))));
+            Check(s.Contains("\"kind\":\"chamfer\",\"suppressed\":false,\"distance_mm\":2,\"edges\":[[0,0,5]]"), "45 degrees is an even chamfer: " + s);
+            s = Reason(Last(block, Edges("Chamfer", delegate(EdgeFeatureData c) { c.Angle = 1; }, Edge("Block", 0, 0))));
+            Check(s.Contains("two sides"), "an uneven chamfer: " + s);
+            EdgePick smooth = Edge("Block", 0, 0);
+            smooth.GoesOn = true;
+            s = Reason(Last(block, Edges("Chamfer", null, smooth)));
+            Check(s.Contains("goes on"), "a chamfer that runs on along tangent edges: " + s);
+        }
+
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }
 
         private static void RolledBackTests()
@@ -296,7 +360,7 @@ namespace Dutchman.Export.Tests
             Refused(delegate { return SketchFrame.FromModelToSketch(new double[9]); }, "incomplete");
         }
 
-        private static SketchBuilder Sketch() { return new SketchBuilder("t1", "Sketch1", new JObj()); }
+        private static SketchBuilder Sketch() { return new SketchBuilder("t1", "Sketch1", SketchFrame.FromModelToSketch(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 })); }
 
         private static void Rectangle(SketchBuilder s, double x1, double y1, double x2, double y2)
         {

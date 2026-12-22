@@ -42,29 +42,75 @@ namespace Dutchman.Export
         public double DraftAngle;
     }
 
-    /// <summary>What SolidWorks says about an extruded boss or cut, as plain values.</summary>
-    public sealed class ExtrudeData
+    /// <summary>What extrudes and revolves have in common: how they meet the bodies that are there.</summary>
+    public abstract class ProfileFeatureData
     {
-        public bool IsBase;
         public bool IsBoss;
-        public ExtrudeSide First;
-        /// <summary>The second direction, or null when the feature has one.</summary>
-        public ExtrudeSide Second;
-        public bool Reversed;
-        public bool FlipSideToCut;
         public bool Thin;
         public bool Merge;
         /// <summary>How many contours were picked. 0 means the whole sketch.</summary>
         public int PickedContours;
-        /// <summary>SolidWorks' own name for where the extrude starts, such as swStartSketchPlane.</summary>
-        public string Start;
-        /// <summary>The extrude follows a picked direction instead of the sketch's normal.</summary>
-        public bool PickedDirection;
         /// <summary>The feature is limited to some bodies.</summary>
         public bool Scoped;
         /// <summary>SolidWorks picks those bodies itself.</summary>
         public bool AutoScope;
         /// <summary>The names of the picked bodies, as they were just before the feature.</summary>
         public readonly List<string> ScopeBodies = new List<string>();
+    }
+
+    /// <summary>What SolidWorks says about an extruded boss or cut, as plain values.</summary>
+    public sealed class ExtrudeData : ProfileFeatureData
+    {
+        public bool IsBase;
+        public ExtrudeSide First;
+        /// <summary>The second direction, or null when the feature has one.</summary>
+        public ExtrudeSide Second;
+        public bool Reversed;
+        public bool FlipSideToCut;
+        /// <summary>SolidWorks' own name for where the extrude starts, such as swStartSketchPlane.</summary>
+        public string Start;
+        /// <summary>The extrude follows a picked direction instead of the sketch's normal.</summary>
+        public bool PickedDirection;
+    }
+
+    /// <summary>What SolidWorks says about a revolved boss or cut, as plain values.</summary>
+    public sealed class RevolveData : ProfileFeatureData
+    {
+        /// <summary>In radians.</summary>
+        public double FirstAngle;
+        public double SecondAngle;
+        /// <summary>Two points on the axis, in meters and in the part's coordinates.</summary>
+        public double[] AxisStart;
+        public double[] AxisEnd;
+    }
+
+    /// <summary>One picked edge.</summary>
+    public sealed class EdgePick
+    {
+        /// <summary>The point halfway along the edge, in meters and in the part's coordinates.</summary>
+        public double[] Middle;
+        /// <summary>The body the edge is on, as it is named just before the feature.</summary>
+        public string Body;
+        /// <summary>For a fillet, in meters.</summary>
+        public double Radius;
+        /// <summary>The edge goes on smoothly into another edge.</summary>
+        public bool GoesOn;
+    }
+
+    /// <summary>What SolidWorks says about a fillet or chamfer, as plain values.</summary>
+    public sealed class EdgeFeatureData
+    {
+        /// <summary>What the feature has that this exporter cannot translate, or null.</summary>
+        public string Odd;
+        public readonly List<EdgePick> Edges = new List<EdgePick>();
+        /// <summary>The feature also takes the edges that go on smoothly from the picked ones.</summary>
+        public bool AlongTangents;
+        /// <summary>For a chamfer: SolidWorks' own name for its type, such as swChamferAngleDistance.</summary>
+        public string ChamferType;
+        /// <summary>For a chamfer, in meters.</summary>
+        public double Distance;
+        public double OtherDistance;
+        /// <summary>For a chamfer, in radians.</summary>
+        public double Angle;
     }
 }
