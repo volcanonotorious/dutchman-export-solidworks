@@ -51,6 +51,9 @@ the part back for a moment and then forward again. SolidWorks can then ask to sa
 | Chamfers | Two equal sides on picked edges | Unequal sides, and corners |
 | Holes | Hole Wizard: plain, counterbored, and countersunk. They end at a depth or go through all | The thread, holes on a curved face, and other ends |
 | Patterns | Linear in one or two directions, and circular, of extrudes, revolves, and holes | Mirrors, patterns of bodies, and patterns that skip copies |
+| Shells | One thickness, inward, with open faces | Outward, and several thicknesses |
+| Sweeps | A sketch along a smooth path in another sketch | Guide curves, twists, helixes, and sharp corners |
+| Lofts | Between two sketches | More sections, guide curves, and end conditions |
 
 Folders, the origin, and the built-in planes are not features. The program prints each one it passed over.
 
