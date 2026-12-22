@@ -26,6 +26,7 @@ namespace Dutchman.Export.Tests
             PatternTests();
             SweepAndShellTests();
             ModuleProgramTests();
+            AssemblyTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -294,7 +295,7 @@ namespace Dutchman.Export.Tests
         {
             TreeItem block = Extrude(1, "Block", "Extrusion", null), second = Extrude(2, "Block2", "Boss", null);
             string s = W(Last(block, Edges("Fillet", null, Edge("Block", 0, 0.001), Edge("Block", 0.04, 0.002))));
-            Check(s.Contains("\"tangent_chain\":true,\"edge_sets\":[{\"radius_mm\":1,\"edges\":[{\"point\":[0,0,5]}]},{\"radius_mm\":2,\"edges\":[{\"point\":[40,0,5]}]}]}"), "a radius for each edge: " + s);
+            Check(s.Contains("\"tangent_chain\":true,\"edge_sets\":[{\"radius_mm\":1,\"edges\":[{\"point\":[0,0,5]}]},{\"radius_mm\":2,\"edges\":[{\"point\":[40,0,5]}]}],\"body\":\"Block\"}"), "a radius for each edge: " + s);
             s = W(Last(block, second, Edges("Fillet", null, Edge("Block", 0, 0.001))));
             Check(s.Contains("\"body\":\"Block\""), "with several bodies the fillet's body is named: " + s);
             s = Reason(Last(block, Edges("Fillet", delegate(EdgeFeatureData f) { f.Odd = "it varies"; }, Edge("Block", 0, 0.001))));
@@ -489,6 +490,33 @@ namespace Dutchman.Export.Tests
             for (int i = 0; i < 25; i++) r.Messages.Add("message " + i);
             s = r.Summary();
             Check(s.StartsWith("Open this design in SolidCraft: P.sc") && s.Contains("do NOT match") && s.Contains("and 5 more") && !s.Contains("message 20"), "a design that does not match: " + s);
+        }
+
+        private static void AssemblyTests()
+        {
+            // A quarter turn counter-clockwise around z, then moved. SolidWorks writes it for points as rows.
+            double[] turned = { 0, 1, 0, -1, 0, 0, 0, 0, 1, 0.01, 0.02, 0.03, 1, 0, 0, 0 };
+            Check(W(AssemblyBuilder.Matrix(turned)) == "[0,-1,0,10,1,0,0,20,0,0,1,30]", "a place is turned over for columns: " + W(AssemblyBuilder.Matrix(turned)));
+            try { AssemblyBuilder.Matrix(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1 }); Check(false, "a mirrored place is refused"); }
+            catch (InvalidOperationException ex) { Check(ex.Message.Contains("plain rotation"), "a mirrored place is refused"); }
+
+            AssemblyBuilder a = new AssemblyBuilder();
+            int read = 0;
+            Func<JObj> part = delegate { read++; return new JObj().Add("n", read); };
+            Check(a.Document("C:/a/Bolt.SLDPRT", "Bolt", "Default", part) == "Bolt" && a.Document("c:/A/bolt.sldprt", "Bolt", "Default", part) == "Bolt" && read == 1, "a part is read once");
+            Check(a.Document("C:/b/Bolt.SLDPRT", "Bolt", "Default", part) == "Bolt (2)" && read == 2, "another part with the same name stays apart");
+            ComponentData c = new ComponentData { Name = "Bolt-1", Hidden = true, Fixed = true, Transform = turned };
+            JObj placed = AssemblyBuilder.Placed(c, "Bolt", null), sub = AssemblyBuilder.Placed(c, null, new JArr(placed));
+            string s = W(sub);
+            Check(s.StartsWith("{\"name\":\"Bolt-1\",\"suppressed\":false,\"visible\":false,\"grounded\":true,\"matrix_mm\":[") && s.Contains("\"children\":[{") && s.Contains("\"document\":\"Bolt\""), "placed: " + s);
+
+            a.LeaveOut(new[]
+            {
+                Item(1, "Front Plane", "RefPlane"), Item(2, "Origin", "OriginProfileFeature"), Item(3, "Bolt-1", "Reference"), Item(4, "Comments", "CommentsFolder"),
+                Item(5, "Mates", "MateGroup", Item(6, "Concentric1", "MateConcentric")), Item(7, "Cut-Extrude1", "Cut")
+            }, "Sub-1/");
+            s = W(a.Build(new JArr(sub)).Get("refusals"));
+            Check(s.Contains("Sub-1/Concentric1 (MateConcentric): mates") && s.Contains("Sub-1/Cut-Extrude1 (Cut): features of an assembly") && s.Split('\n').Length == 1 && !s.Contains("Plane") && !s.Contains("Comments"), "what an assembly leaves out: " + s);
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

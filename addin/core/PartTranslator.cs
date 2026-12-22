@@ -216,7 +216,7 @@ namespace Dutchman.Export
             if (s.Faces.Count == 0) throw new InvalidOperationException("it has no open face, which is not translated yet");
             JArr faces = new JArr();
             foreach (double[] face in s.Faces) faces.Add(Point(face));
-            if (_bodies.Changed(item.Name, s.Body) != null) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a shell");
+            if (_bodies.Changed(item.Name, s.Body) != null && _bodies.Several) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a shell");
             return Feature(id, item, "shell").Add("thickness_mm", Units.MToMm(s.Thickness)).Add("direction", "inside").Add("faces", faces);
         }
 
@@ -326,6 +326,7 @@ namespace Dutchman.Export
                 sets.Add(new JObj().Add("radius_mm", Units.MToMm(edge.Radius)).Add("edges", new JArr(new JObj().Add("point", Point(edge.Middle)))));
             }
             string body = BodyOf(item, f);
+            // In an assembly another part can have an edge at the same place, so the body is named whenever it is known.
             JObj feature = Feature(id, item, "fillet").Add("tangent_chain", f.AlongTangents).Add("edge_sets", sets);
             return body == null ? feature : feature.Add("body", body);
         }
@@ -342,11 +343,11 @@ namespace Dutchman.Export
                 if (c.AlongTangents && edge.GoesOn) throw new InvalidOperationException("it goes on along edges that were not picked, which the model cannot say");
                 edges.Add(Point(edge.Middle));
             }
-            if (BodyOf(item, c) != null) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a chamfer");
+            if (BodyOf(item, c) != null && _bodies.Several) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a chamfer");
             return Feature(id, item, "chamfer").Add("distance_mm", Units.MToMm(c.Distance)).Add("edges", edges);
         }
 
-        /// <summary>The body whose edges are picked, when it needs to be named.</summary>
+        /// <summary>The body whose edges are picked, or null when it is not known for certain.</summary>
         private string BodyOf(TreeItem item, EdgeFeatureData f)
         {
             if (f.Odd != null) throw new InvalidOperationException(f.Odd);

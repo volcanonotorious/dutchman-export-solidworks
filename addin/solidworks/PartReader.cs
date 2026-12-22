@@ -29,7 +29,7 @@ namespace Dutchman.Export.Sw
             CallLog.Step("configuration");
             string configuration = Configuration();
             List<IFeature> features = new List<IFeature>();
-            List<TreeItem> tree = ReadTree(features);
+            List<TreeItem> tree = ReadTree(_doc, features);
             ReadDefinitions(tree, features);
             JArr timeline = Timeline.Build(tree, configuration, _ctx);
             JArr parameters = new JArr();
@@ -41,21 +41,21 @@ namespace Dutchman.Export.Sw
                 parameters, timeline, Bodies(), _ctx.Warnings);
         }
 
-        private string Configuration()
+        public string Configuration()
         {
             string name = _doc.ConfigurationManager.ActiveConfiguration.Name;
             int count = _doc.GetConfigurationCount();
-            if (count > 1) _ctx.Warn("the part has " + count + " configurations; only the active one, " + name + ", is exported");
+            if (count > 1) _ctx.Warn("there are " + count + " configurations; only the active one, " + name + ", is exported");
             return name;
         }
 
         // ---- feature tree ----
 
         /// <summary>The tree in order. Every feature found, children included, is also added to features.</summary>
-        private List<TreeItem> ReadTree(List<IFeature> features)
+        public static List<TreeItem> ReadTree(IModelDoc2 doc, List<IFeature> features)
         {
             List<TreeItem> tree = new List<TreeItem>();
-            for (IFeature f = (IFeature)_doc.FirstFeature(); f != null; f = (IFeature)f.GetNextFeature())
+            for (IFeature f = (IFeature)doc.FirstFeature(); f != null; f = (IFeature)f.GetNextFeature())
             {
                 TreeItem item = ReadItem(f);
                 for (IFeature sub = (IFeature)f.GetFirstSubFeature(); sub != null; sub = (IFeature)sub.GetNextSubFeature())
@@ -219,7 +219,7 @@ namespace Dutchman.Export.Sw
         // ---- units ----
 
         /// <summary>What the document shows lengths and angles in, by SolidWorks' own names, such as swMM and swDEGREES.</summary>
-        private JObj DocumentUnits()
+        public JObj DocumentUnits()
         {
             try
             {

@@ -1,6 +1,6 @@
 # dutchman-export-solidworks
 
-Exports a SolidWorks part's feature history to a SolidCraft command script, from inside SolidWorks. It is a Dutchman
+Exports the feature history of a SolidWorks part or assembly to a SolidCraft command script, from inside SolidWorks. It is a Dutchman
 `cad-exporter` module and the sibling of [dutchman-export-inventor](https://github.com/dutchman-cad/dutchman-export-inventor)
 and [dutchman-export-fusion](https://github.com/dutchman-cad/dutchman-export-fusion).
 
@@ -33,10 +33,10 @@ adds it to SolidWorks' list of add-ins. A failed install says why and keeps an e
 
 ## Use
 
-Open a part and press **Export to SolidCraft** on the Dutchman tab. Choose where to save. The add-in writes the model and the
+Open a part or an assembly and press **Export to SolidCraft** on the Dutchman tab. Choose where to save. The add-in writes the model and the
 script. With SolidCraft installed, it also builds the design. Then it compares every body with SolidWorks.
 
-Without the add-in, open a part in SolidWorks, then run:
+Without the add-in, run this while the part is open in SolidWorks. An assembly works the same way:
 
 ```
 dutchman-export-solidworks-batch.exe OUT-BASE
@@ -69,6 +69,7 @@ the part back for a moment and then forward again. SolidWorks can then ask to sa
 | Shells | One thickness, inward, with open faces | Outward, and several thicknesses |
 | Sweeps | A sketch along a smooth path in another sketch | Guide curves, twists, helixes, and sharp corners |
 | Lofts | Between two sketches | More sections, guide curves, and end conditions |
+| Assemblies | Every part once, and each copy at its place, with subassemblies | Mates, flexible subassemblies, assembly features, and components that are not loaded |
 
 Folders, the origin, and the built-in planes are not features. The program prints each one it passed over.
 

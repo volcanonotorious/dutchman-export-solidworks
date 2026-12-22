@@ -47,13 +47,15 @@ namespace Dutchman.Export
             return _names.Count == 1 ? null : new JArr(target);
         }
 
-        /// <summary>SolidCraft's name of the one body a feature changes, or null when it is the only one or not known for certain.</summary>
+        /// <summary>There is, for certain, more than one body.</summary>
+        public bool Several { get { return _names.Count > 1; } }
+
+        /// <summary>SolidCraft's name of the one body a feature changes, or null when it is not known for certain.</summary>
         public string Changed(string feature, string body)
         {
             if (_lost != null) return null;
             if (!_names.ContainsKey(body ?? "")) throw new InvalidOperationException("it changes the body " + body + ", which is not among the bodies made before it");
-            string target = Rename(body, feature);
-            return _names.Count == 1 ? null : target;
+            return Rename(body, feature);
         }
 
         private string First() { foreach (string name in _names.Keys) return name; return null; }

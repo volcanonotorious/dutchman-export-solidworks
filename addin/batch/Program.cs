@@ -6,7 +6,7 @@ using SolidWorks.Interop.sldworks;
 namespace Dutchman.Export.Sw
 {
     /// <summary>
-    /// Attaches to the SolidWorks that is already running and writes the open part's model.
+    /// Attaches to the SolidWorks that is already running and writes the open part's or assembly's model.
     ///   dutchman-export-solidworks-batch.exe OUT-BASE [LOG]
     /// writes OUT-BASE.model.json, or the next free name. LOG, when given, gets each step before it is taken.
     /// It never starts or quits SolidWorks, never opens, changes, saves, or closes a document, and never replaces a file.
@@ -34,7 +34,7 @@ namespace Dutchman.Export.Sw
                 IModelDoc2 doc = (IModelDoc2)app.ActiveDoc;
                 if (doc == null || !Reader.Reads(doc.GetType()))
                 {
-                    Console.Error.WriteLine("error: open a part in SolidWorks first");
+                    Console.Error.WriteLine("error: open a part or an assembly in SolidWorks first");
                     return 4;
                 }
                 ExportContext context;

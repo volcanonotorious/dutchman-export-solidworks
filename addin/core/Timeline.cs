@@ -37,6 +37,9 @@ namespace Dutchman.Export
             "EnvFolder", "AmbientLight", "DirectionLight", "CutListFolder", "SubWeldFolder", "FtrFolder", Origin
         };
 
+        /// <summary>An item of the tree that is not a modeling step, such as a folder.</summary>
+        public static bool IsNotFeature(TreeItem item) { return NotFeatures.Contains(item.Type ?? ""); }
+
         public static bool IsSketch(TreeItem item)
         {
             return item.Type == "ProfileFeature" || item.Type == "3DProfileFeature";

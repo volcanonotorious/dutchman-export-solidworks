@@ -89,7 +89,7 @@ namespace Dutchman.Export.Sw
             string[] icons = Icons.Write();
             group.IconList = icons;
             group.MainIconList = icons;
-            int index = group.AddCommandItem2(Title, -1, "Export this part as a SolidCraft design", Title, 0, "OnExport", "CanExport", 0,
+            int index = group.AddCommandItem2(Title, -1, "Export this part or assembly as a SolidCraft design", Title, 0, "OnExport", "CanExport", 0,
                 (int)(swCommandItemType_e.swMenuItem | swCommandItemType_e.swToolbarItem));
             group.HasMenu = true;
             group.HasToolbar = true;
@@ -118,7 +118,7 @@ namespace Dutchman.Export.Sw
             IModelDoc2 doc = _app.ActiveDoc as IModelDoc2;
             if (doc == null || !Reader.Reads(doc.GetType()))
             {
-                MessageBox.Show("Open a part first.", Title);
+                MessageBox.Show("Open a part or an assembly first.", Title);
                 return;
             }
             string chosen;
