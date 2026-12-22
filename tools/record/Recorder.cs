@@ -78,7 +78,7 @@ namespace Dutchman.Export.Record
         public static string Clean(string s)
         {
             if (s == null) return null;
-            s = Regex.Replace(s, @"(?:[A-Za-z]:\\|\\\\)(?:[^\\/:*?""<>|\r\n]+\\)*", "");
+            s = Regex.Replace(s, @"(?:[A-Za-z]:)?\\+(?:[^\\/:*?""<>|\r\n]+\\)*", "");
             string user = Environment.UserName;
             return string.IsNullOrEmpty(user) ? s : Regex.Replace(s, @"\b" + Regex.Escape(user) + @"\b", "<user>", RegexOptions.IgnoreCase);
         }
