@@ -13,7 +13,8 @@ namespace Dutchman.Export
         private readonly Dictionary<string, string> _names = new Dictionary<string, string>();
         private string _lost;
 
-        public int Count { get { return _names.Count; } }
+        /// <summary>It is certain that there is no body yet.</summary>
+        public bool None { get { return _lost == null && _names.Count == 0; } }
 
         /// <summary>From here on it is not known for certain which bodies there are and what they are called.</summary>
         public void Lose(string why) { if (_lost == null) _lost = why; }

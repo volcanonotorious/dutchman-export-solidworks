@@ -24,6 +24,7 @@ namespace Dutchman.Export.Tests
             EdgeFeatureTests();
             HoleFeatureTests();
             PatternTests();
+            SweepAndShellTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -401,6 +402,56 @@ namespace Dutchman.Export.Tests
             ((PatternData)ofBlock.Data).Seeds[0] = block.Id;
             s = Reason(Last(block, ofBlock));
             Check(s.Contains("body of its own"), "copies of a feature that makes a body: " + s);
+        }
+
+        // The profile lies on the YZ plane, so the path has to start at x = 0.
+        private static TreeItem Sweep(Action<SectionFeatureData> change, params SketchCurve[] path)
+        {
+            TreeItem profile = Item(81, "Profile", "ProfileFeature"), way = Item(82, "Path", "ProfileFeature");
+            SketchData circle = new SketchData { ModelToSketch = new double[] { 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1 } };
+            circle.Curves.Add(new SketchCurve { Kind = "swSketchARC", Circle = true, Center = new[] { 0.0, 0, 0 }, Radius = 0.002, Start = new[] { 0.002, 0, 0 }, End = new[] { 0.002, 0, 0 } });
+            profile.Data = circle;
+            SketchData line = new SketchData { ModelToSketch = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
+            line.Curves.AddRange(path);
+            way.Data = line;
+            SectionFeatureData s = new SectionFeatureData { IsBoss = true, Merge = true, Scoped = true, Path = 82 };
+            s.Sections.Add(81);
+            if (change != null) change(s);
+            TreeItem item = Item(83, "Sweep1", "Sweep", profile, way);
+            item.Data = s;
+            return item;
+        }
+
+        private static void SweepAndShellTests()
+        {
+            // The curves come in another order than the path runs, and the arc turns counter-clockwise from (30, 0) to (40, 10).
+            SketchCurve arc = new SketchCurve { Kind = "swSketchARC", Center = new[] { 0.03, 0.01, 0 }, Radius = 0.01, Start = new[] { 0.03, 0, 0 }, End = new[] { 0.04, 0.01, 0 }, Turn = 1 };
+            string s = W(Last(Sweep(null, arc, Line(0.04, 0.03, 0.04, 0.01), Line(0, 0, 0.03, 0))));
+            Check(s.Contains("\"path\":[\"l2\",\"a1\",\"l1\"],\"orientation\":\"perpendicular\",\"operation\":\"new\"") && s.Contains("\"body_name\":\"Sweep1\""), "sweep: " + s);
+            s = Reason(Last(Sweep(null, Line(0, 0, 0.03, 0), Line(0.03, 0, 0.03, 0.02))));
+            Check(s.Contains("sharp corner"), "a corner in the path: " + s);
+            s = Reason(Last(Sweep(null, Line(0, 0, 0.03, 0.03))));
+            Check(s.Contains("right angle"), "a slanted start: " + s);
+            s = Reason(Last(Sweep(null, Line(0.01, 0, 0.03, 0))));
+            Check(s.Contains("does not start on the plane"), "a path that starts elsewhere: " + s);
+            s = Reason(Last(Sweep(null, Line(0, 0, 0.03, 0), Line(0.04, 0, 0.05, 0))));
+            Check(s.Contains("unbroken"), "a broken path: " + s);
+            s = Reason(Last(Sweep(delegate(SectionFeatureData d) { d.Path = 99; }, Line(0, 0, 0.03, 0))));
+            Check(s.Contains("path is left out"), "a path that is not a sketch in the model: " + s);
+            s = Reason(Last(Sweep(delegate(SectionFeatureData d) { d.Odd = "twisted"; }, Line(0, 0, 0.03, 0))));
+            Check(s.Contains("twisted"), "what the reader refuses: " + s);
+
+            TreeItem block = Extrude(1, "Block", "Extrusion", null), shell = Item(90, "Shell1", "Shell");
+            ShellData data = new ShellData { Thickness = 0.0015, Body = "Block" };
+            data.Faces.Add(new[] { 0.01, 0.005, 0.01 });
+            shell.Data = data;
+            s = W(Last(block, shell));
+            Check(s.Contains("\"thickness_mm\":1.5,\"direction\":\"inside\",\"faces\":[[10,5,10]]"), "shell: " + s);
+            data.Direction = 1;
+            Check(Reason(Last(block, shell)).Contains("inward"), "a shell in another direction");
+            data.Direction = 0;
+            data.OtherThicknesses = 1;
+            Check(Reason(Last(block, shell)).Contains("thickness of their own"), "a shell with several thicknesses");
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

@@ -31,6 +31,9 @@ namespace Dutchman.Export.Sw
                 case "Fillet": return Fillet(f.GetDefinition() as ISimpleFilletFeatureData2);
                 case "Chamfer": return Chamfer(f.GetDefinition() as IChamferFeatureData2);
                 case "HoleWzd": return Hole(f.GetDefinition() as IWizardHoleFeatureData2);
+                case "Shell": return Shell(f.GetDefinition() as IShellFeatureData);
+                case "Sweep":
+                case "SweepCut": return Sweep(f.GetDefinition() as ISweepFeatureData);
                 case "LPattern": return LinearPattern(f.GetDefinition() as ILinearPatternFeatureData);
                 case "CirPattern": return CircularPattern(f.GetDefinition() as ICircularPatternFeatureData);
                 default: return null;
@@ -151,6 +154,56 @@ namespace Dutchman.Export.Sw
             // As in the model, a point is multiplied as a row and then moved.
             double[] t = Numbers(toPart.ArrayData), at = { p.X, p.Y, p.Z };
             return Enumerable.Range(0, 3).Select(i => at[0] * t[i] + at[1] * t[3 + i] + at[2] * t[6 + i] + t[9 + i]).ToArray();
+        }
+
+        // ---- sweeps ----
+
+        private SectionFeatureData Sweep(ISweepFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            SectionFeatureData s = new SectionFeatureData
+            {
+                IsBoss = d.IsBossFeature(), Thin = d.IsThinFeature(), Merge = d.Merge, Scoped = d.FeatureScope, AutoScope = d.AutoSelect
+            };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                if (d.CircularProfile) s.Odd = "it has a round profile without a sketch, which is not translated yet";
+                else if (d.GetGuideCurvesCount() > 0) s.Odd = "it has guide curves, which are not translated";
+                else if (d.TwistControlType != 0 || d.GetTwistAngle() != 0 || d.PathAlignmentType != 0) s.Odd = "its profile does not just follow the path, which is not translated yet";
+                else if (d.StartTangencyType != 0 || d.EndTangencyType != 0 || d.AlignWithEndFaces) s.Odd = "its ends are shaped in a special way, which is not translated";
+                if (s.Odd != null) return;
+                IFeature profile = d.Profile as IFeature, path = d.Path as IFeature;
+                if (profile == null || path == null) { s.Odd = "its profile and its path are not both sketches, which is not translated yet"; return; }
+                s.Sections.Add(profile.GetID());
+                s.Path = path.GetID();
+                foreach (IBody2 body in Items(d.FeatureScopeBodies)) s.ScopeBodies.Add(body.Name);
+            });
+            return s;
+        }
+
+        // ---- shells ----
+
+        private ShellData Shell(IShellFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            ShellData s = new ShellData { Thickness = d.Thickness, Direction = d.Direction };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                s.OtherThicknesses = d.GetMultipleThicknessFacesCount();
+                foreach (IFace2 face in Items(d.FacesRemoved))
+                {
+                    string body = ((IBody2)face.GetBody()).Name;
+                    if (s.Body != null && s.Body != body) throw new InvalidOperationException("it changes several bodies at once");
+                    s.Body = body;
+                    // The middle of one of the triangles that SolidWorks draws the face with, moved onto the face itself.
+                    double[] t = Numbers(face.GetTessTriangles(true));
+                    if (t.Length < 9) throw new InvalidOperationException("the place of an open face could not be read");
+                    double[] on = Numbers(face.GetClosestPointOn((t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3));
+                    s.Faces.Add(on.Take(3).ToArray());
+                }
+                if (s.Faces.Count != d.FacesRemovedCount) throw new InvalidOperationException("not every open face could be read");
+            });
+            return s;
         }
 
         // ---- holes ----

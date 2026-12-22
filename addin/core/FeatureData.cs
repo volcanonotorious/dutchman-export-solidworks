@@ -42,7 +42,7 @@ namespace Dutchman.Export
         public double DraftAngle;
     }
 
-    /// <summary>What extrudes and revolves have in common: how they meet the bodies that are there.</summary>
+    /// <summary>What extrudes, revolves, sweeps, and lofts have in common: how they meet the bodies that are there.</summary>
     public abstract class ProfileFeatureData
     {
         public bool IsBoss;
@@ -143,5 +143,31 @@ namespace Dutchman.Export
         public bool Scoped;
         public bool AutoScope;
         public readonly List<string> ScopeBodies = new List<string>();
+    }
+
+    /// <summary>What SolidWorks says about a sweep or a loft, as plain values.</summary>
+    public sealed class SectionFeatureData : ProfileFeatureData
+    {
+        /// <summary>Why this feature cannot be translated, when the reader already sees that.</summary>
+        public string Odd;
+        /// <summary>The ids of the sketches of its sections, in order. A sweep has one.</summary>
+        public readonly List<int?> Sections = new List<int?>();
+        /// <summary>The id of the sketch that a sweep follows.</summary>
+        public int? Path;
+    }
+
+    /// <summary>What SolidWorks says about a shell, as plain values.</summary>
+    public sealed class ShellData
+    {
+        /// <summary>In meters.</summary>
+        public double Thickness;
+        /// <summary>IShellFeatureData.Direction, as it is.</summary>
+        public int Direction;
+        /// <summary>How many faces have a thickness of their own.</summary>
+        public int OtherThicknesses;
+        /// <summary>One point on each face that is taken away, in meters.</summary>
+        public readonly List<double[]> Faces = new List<double[]>();
+        /// <summary>The name of the body, as it was just before the shell.</summary>
+        public string Body;
     }
 }

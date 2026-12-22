@@ -42,6 +42,14 @@ namespace Dutchman.Export
             return new[] { Geo.Dot(d, X), Geo.Dot(d, Y), Geo.Dot(d, Geo.Cross(X, Y)) };
         }
 
+        /// <summary>The place in the part, in meters, of a point of the sketch.</summary>
+        public double[] ToPart(double[] p)
+        {
+            double[] at = new double[3];
+            for (int i = 0; i < 3; i++) at[i] = OriginMm[i] / 1000 + p[0] * X[i] + p[1] * Y[i];
+            return at;
+        }
+
         public JObj Plane()
         {
             JObj plane = new JObj().Add("origin", Vector(OriginMm)).Add("x_dir", Vector(X)).Add("y_dir", Vector(Y));

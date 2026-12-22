@@ -17,6 +17,8 @@ namespace Dutchman.Export
             public List<double[]> Points;
             /// <summary>How far the curve can be from the straight pieces between its points.</summary>
             public double Error;
+            /// <summary>Null for a line.</summary>
+            public double[] Center;
         }
 
         private sealed class Ring
@@ -46,6 +48,7 @@ namespace Dutchman.Export
 
         /// <summary>The sketch's id in the model.</summary>
         public string Id { get { return _id; } }
+        public SketchFrame Frame { get { return _frame; } }
 
         private static JArr Mm(double x, double y) { return new JArr(Units.MToMm(x), Units.MToMm(y)); }
 
@@ -94,6 +97,7 @@ namespace Dutchman.Export
             points[0] = start;
             points[n] = end;
             Keep(id, construction, r * (1 - Math.Cos(sweep / n / 2)), points);
+            _curves[_curves.Count - 1].Center = new[] { cx, cy };
         }
 
         private void Keep(string id, bool construction, double error, params double[][] points)
@@ -139,6 +143,65 @@ namespace Dutchman.Export
         {
             double cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
             return Math.Abs(cross) / Distance(a, b) <= SamePoint * Math.Max(1, Distance(p, a) / Distance(a, b));
+        }
+
+        /// <summary>
+        /// The sketch's curves as one path that starts on the plane of a profile and leaves it at a right angle, in the
+        /// order in which the path runs.
+        /// </summary>
+        public JArr Path(SketchFrame profile)
+        {
+            List<Curve> left = _curves.FindAll(delegate(Curve c) { return !c.Construction; });
+            if (left.Count == 0) throw new InvalidOperationException("its path has no curves");
+            double[] at = null;
+            foreach (Curve c in left)
+                foreach (double[] end in new[] { c.Points[0], c.Points[c.Points.Count - 1] })
+                {
+                    double[] p = end;
+                    if (left.FindAll(delegate(Curve o) { return Ends(o, p); }).Count != 1 || Distance(c.Points[0], c.Points[c.Points.Count - 1]) <= SamePoint) continue;
+                    if (Math.Abs(profile.ToSketch(_frame.ToPart(p))[2]) > SamePoint) continue;
+                    if (at != null) throw new InvalidOperationException("both ends of its path are on the plane of its profile, so where it starts is not certain");
+                    at = p;
+                }
+            if (at == null) throw new InvalidOperationException("its path does not start on the plane of its profile, which is not translated");
+
+            JArr ids = new JArr();
+            double[] way = null;
+            while (left.Count > 0)
+            {
+                double[] here = at;
+                List<Curve> next = left.FindAll(delegate(Curve c) { return Ends(c, here); });
+                if (next.Count != 1) throw new InvalidOperationException("its path is not one unbroken line");
+                bool forward = Distance(next[0].Points[0], here) <= SamePoint;
+                double[] leaves = Way(next[0], forward, false);
+                if (way == null)
+                {
+                    double[] a = _frame.ToPart(here), b = _frame.ToPart(new[] { here[0] + leaves[0], here[1] + leaves[1] });
+                    if (Math.Abs(Math.Abs(profile.ToSketch(b)[2] - profile.ToSketch(a)[2]) - 1) > 1e-9) throw new InvalidOperationException("its path does not leave its profile at a right angle, which is not translated yet");
+                }
+                else if (Distance(way, leaves) > 1e-6) throw new InvalidOperationException("its path has a sharp corner, which is not translated yet");
+                ids.Add(next[0].Id);
+                way = Way(next[0], forward, true);
+                at = next[0].Points[forward ? next[0].Points.Count - 1 : 0];
+                left.Remove(next[0]);
+            }
+            return ids;
+        }
+
+        private static bool Ends(Curve c, double[] at) { return Distance(c.Points[0], at) <= SamePoint || Distance(c.Points[c.Points.Count - 1], at) <= SamePoint; }
+
+        /// <summary>The direction, one long, in which a curve is run through at its start or its end. Arcs are kept counter-clockwise.</summary>
+        private static double[] Way(Curve c, bool forward, bool atEnd)
+        {
+            double[] first = c.Points[0], last = c.Points[c.Points.Count - 1], d;
+            if (c.Center == null) d = new[] { last[0] - first[0], last[1] - first[1] };
+            else
+            {
+                double[] p = forward == atEnd ? last : first;
+                d = new[] { c.Center[1] - p[1], p[0] - c.Center[0] };
+            }
+            double length = Math.Sqrt(d[0] * d[0] + d[1] * d[1]) * (forward ? 1 : -1);
+            return new[] { d[0] / length, d[1] / length };
         }
 
         // ---- regions ----

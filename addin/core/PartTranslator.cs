@@ -32,6 +32,8 @@ namespace Dutchman.Export
             if (item.Data is RevolveData) return Revolve(item, (RevolveData)item.Data, id);
             if (item.Data is EdgeFeatureData) return item.Type == "Chamfer" ? Chamfer(item, (EdgeFeatureData)item.Data, id) : Fillet(item, (EdgeFeatureData)item.Data, id);
             if (item.Data is HoleData) return Hole(item, (HoleData)item.Data, id);
+            if (item.Data is ShellData) return Shell(item, (ShellData)item.Data, id);
+            if (item.Data is SectionFeatureData) return Sweep(item, (SectionFeatureData)item.Data, id);
             if (item.Data is PatternData) return Pattern(item, (PatternData)item.Data, id);
             return null;
         }
@@ -88,9 +90,13 @@ namespace Dutchman.Export
                 found = child;
             }
             if (found == null) throw new InvalidOperationException("its sketch was not found");
+            return SketchById(found.Id, "its sketch, " + found.Name + ",");
+        }
+
+        private SketchBuilder SketchById(int? id, string what)
+        {
             SketchBuilder sketch;
-            if (!found.Id.HasValue || !_sketches.TryGetValue(found.Id.Value, out sketch))
-                throw new InvalidOperationException("its sketch, " + found.Name + ", is left out");
+            if (!id.HasValue || !_sketches.TryGetValue(id.Value, out sketch)) throw new InvalidOperationException(what + " is left out");
             return sketch;
         }
 
@@ -154,6 +160,39 @@ namespace Dutchman.Export
             AddBodies(feature, item, r, separate);
             if (feature.Has("targets")) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a revolve");
             return feature;
+        }
+
+        // ---- sweeps ----
+
+        private JObj Sweep(TreeItem item, SectionFeatureData s, string id)
+        {
+            bool cut = item.Type == "SweepCut";
+            if (s.Odd != null) throw new InvalidOperationException(s.Odd);
+            CheckProfileFeature(s, cut, s.IsBoss);
+            SketchBuilder profile = SketchById(s.Sections[0], "the sketch of its profile"), path = SketchById(s.Path, "the sketch of its path");
+            JArr profiles = profile.DefaultProfiles();
+            // The first sweep of a part says "merge" too, although there is nothing to merge with.
+            bool separate = !cut && (!s.Merge || _bodies.None);
+            JObj feature = Feature(id, item, "sweep").Add("sketch", profile.Id).Add("profiles", profiles).Add("path_sketch", path.Id).Add("path", path.Path(profile.Frame))
+                .Add("orientation", "perpendicular").Add("operation", cut ? "cut" : separate ? "new" : "join");
+            AddBodies(feature, item, s, separate);
+            return feature;
+        }
+
+        // ---- shells ----
+
+        private JObj Shell(TreeItem item, ShellData s, string id)
+        {
+            // Only this direction was seen on a real part so far, where the outside stayed as it was.
+            if (s.Direction != 0) throw new InvalidOperationException("its walls do not go inward, which is not translated yet");
+            if (s.OtherThicknesses > 0) throw new InvalidOperationException("some of its walls have a thickness of their own, which is not translated");
+            if (!(s.Thickness > 0)) throw new InvalidOperationException("its thickness is not a positive length");
+            // Without an open face nothing tells which body it is.
+            if (s.Faces.Count == 0) throw new InvalidOperationException("it has no open face, which is not translated yet");
+            JArr faces = new JArr();
+            foreach (double[] face in s.Faces) faces.Add(Point(face));
+            if (_bodies.Changed(item.Name, s.Body) != null) throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a shell");
+            return Feature(id, item, "shell").Add("thickness_mm", Units.MToMm(s.Thickness)).Add("direction", "inside").Add("faces", faces);
         }
 
         // ---- holes ----
