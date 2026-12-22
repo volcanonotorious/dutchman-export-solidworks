@@ -70,6 +70,7 @@ the part back for a moment and then forward again. SolidWorks can then ask to sa
 | Sweeps | A sketch along a smooth path in another sketch | Guide curves, twists, helixes, and sharp corners |
 | Lofts | Between two sketches | More sections, guide curves, and end conditions |
 | Assemblies | Every part once, and each copy at its place, with subassemblies | Mates, flexible subassemblies, assembly features, and components that are not loaded |
+| Sheet metal | The base flange, one upright flange along a whole edge, and rounded corners | Hems, flanges on several edges, corner reliefs, and slanted flanges |
 
 Folders, the origin, and the built-in planes are not features. The program prints each one it passed over.
 
