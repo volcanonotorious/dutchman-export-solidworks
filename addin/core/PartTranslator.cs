@@ -32,6 +32,8 @@ namespace Dutchman.Export
             if (item.Data is RevolveData) return Revolve(item, (RevolveData)item.Data, id);
             if (item.Data is EdgeFeatureData) return item.Type == "Chamfer" ? Chamfer(item, (EdgeFeatureData)item.Data, id) : Fillet(item, (EdgeFeatureData)item.Data, id);
             if (item.Data is HoleData) return Hole(item, (HoleData)item.Data, id);
+            // Only the shape's own features are in the model. A feature that uses an axis carries the axis's place itself.
+            if (item.Type == "RefAxis") throw new InvalidOperationException("the model has no reference axes. Features that use this one are not affected");
             if (item.Data is ShellData) return Shell(item, (ShellData)item.Data, id);
             if (item.Data is SectionFeatureData) return Sweep(item, (SectionFeatureData)item.Data, id);
             if (item.Data is PatternData) return Pattern(item, (PatternData)item.Data, id);
