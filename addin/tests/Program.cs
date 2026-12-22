@@ -23,6 +23,7 @@ namespace Dutchman.Export.Tests
             RevolveFeatureTests();
             EdgeFeatureTests();
             HoleFeatureTests();
+            PatternTests();
             RootTests();
             DesignFileTests();
             FrameTests();
@@ -348,6 +349,58 @@ namespace Dutchman.Export.Tests
             ExportContext ctx = new ExportContext();
             Timeline.Build(new[] { block, Hole(delegate(HoleData h) { h.Thread = true; }, 0, 0, 2, 0, 2, 6, 0, 6) }, "Default", ctx);
             Check(ctx.Warnings.Count == 1 && ctx.Warnings[0].Contains("Hole1") && ctx.Warnings[0].Contains("thread"), "a thread that is left out is named");
+        }
+
+        private static double[] Moved(double x, double y) { return new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, 0, 1 }; }
+
+        /// <summary>Turned counter-clockwise around an upright axis through (0.02, 0.01).</summary>
+        private static double[] Turned(double deg)
+        {
+            double a = deg * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+            return new double[] { c, s, 0, -s, c, 0, 0, 0, 1, 0.02 - 0.02 * c + 0.01 * s, 0.01 - 0.02 * s - 0.01 * c, 0, 1 };
+        }
+
+        private static TreeItem Pattern(string type, int first, int second, params double[][] places)
+        {
+            PatternData p = new PatternData { First = first, Second = second };
+            if (type == "CirPattern") { p.AxisStart = new[] { 0.02, 0.01, 0 }; p.AxisEnd = new[] { 0.02, 0.01, 0.05 }; }
+            p.Seeds.Add(62);
+            p.Transforms.AddRange(places);
+            TreeItem item = Item(70, "Pattern1", type);
+            item.Data = p;
+            return item;
+        }
+
+        private static void PatternTests()
+        {
+            TreeItem block = Extrude(1, "Block", "Extrusion", null);
+            TreeItem hole = Hole(null, 0, 0, 2, 0, 2, 6, 0, 6);
+            string s = W(Last(block, hole, Pattern("LPattern", 2, 3, Moved(0, 0), Moved(0, 0.005), Moved(0, 0.01), Moved(-0.02, 0), Moved(-0.02, 0.005), Moved(-0.02, 0.01))));
+            Check(s.Contains("\"features\":[\"Hole1\"],\"dir1\":[-1,0,0],\"count1\":2,\"distance1\":\"count_spacing\",\"spacing1\":20,\"dir2\":[0,1,0],\"count2\":3,\"distance2\":\"count_spacing\",\"spacing2\":5"), "grid: " + s);
+            s = W(Last(block, hole, Pattern("LPattern", 1, 2, Moved(0, 0), Moved(0, 0.005))));
+            Check(s.Contains("\"dir1\":[0,1,0],\"count1\":2") && !s.Contains("dir2"), "only the second direction: " + s);
+            s = Reason(Last(block, hole, Pattern("LPattern", 3, 1, Moved(0, 0), Moved(0.01, 0), Moved(0.03, 0))));
+            Check(s.Contains("evenly"), "uneven row: " + s);
+            s = Reason(Last(block, hole, Pattern("LPattern", 3, 1, Moved(0, 0), Moved(0.01, 0))));
+            Check(s.Contains("could not all be read"), "a missing place: " + s);
+
+            s = W(Last(block, hole, Pattern("CirPattern", 4, 1, Turned(0), Turned(90), Turned(180), Turned(270))));
+            Check(s.Contains("\"axis\":{\"origin\":[20,10,0],\"dir\":[0,0,1]},\"count\":4,\"angle\":360,\"reversed\":false"), "full turn: " + s);
+            s = W(Last(block, hole, Pattern("CirPattern", 3, 1, Turned(0), Turned(-30), Turned(-60))));
+            Check(s.Contains("\"count\":3,\"angle\":60,\"reversed\":true"), "part of a turn, clockwise: " + s);
+            s = W(Last(block, hole, Pattern("CirPattern", 2, 1, Turned(0), Turned(180))));
+            Check(s.Contains("\"count\":2,\"angle\":360"), "two opposite each other: " + s);
+            s = Reason(Last(block, hole, Pattern("CirPattern", 3, 1, Turned(0), Turned(30), Turned(90))));
+            Check(s.Contains("evenly"), "uneven turn: " + s);
+            s = Reason(Last(block, hole, Pattern("CirPattern", 2, 1, Turned(0), Moved(0.01, 0))));
+            Check(s.Contains("evenly"), "a circular pattern that moves: " + s);
+
+            s = Reason(Last(block, Pattern("LPattern", 2, 1, Moved(0, 0), Moved(0.01, 0))));
+            Check(s.Contains("left out"), "copies of a feature that is not in the model: " + s);
+            TreeItem ofBlock = Pattern("LPattern", 2, 1, Moved(0, 0), Moved(0.01, 0));
+            ((PatternData)ofBlock.Data).Seeds[0] = block.Id;
+            s = Reason(Last(block, ofBlock));
+            Check(s.Contains("body of its own"), "copies of a feature that makes a body: " + s);
         }
 
         private static string Reason(JObj item) { return (string)item.Get("kind") == "unsupported" ? (string)item.Get("reason") : "not left out: " + W(item); }

@@ -10,6 +10,8 @@ namespace Dutchman.Export
     public sealed class PartTranslator
     {
         private readonly Dictionary<int, SketchBuilder> _sketches = new Dictionary<int, SketchBuilder>();
+        // Every feature that is in the model, by its SolidWorks id.
+        private readonly Dictionary<int, JObj> _done = new Dictionary<int, JObj>();
         private readonly BodyNames _bodies = new BodyNames();
         private readonly ExportContext _ctx;
 
@@ -18,11 +20,19 @@ namespace Dutchman.Export
         /// <summary>The feature in the model, or null when this version does not read its type.</summary>
         public JObj Translate(TreeItem item, string id)
         {
+            JObj feature = Read(item, id);
+            if (feature != null && item.Id.HasValue) _done[item.Id.Value] = feature;
+            return feature;
+        }
+
+        private JObj Read(TreeItem item, string id)
+        {
             if (item.Data is SketchData) return Sketch(item, (SketchData)item.Data, id);
             if (item.Data is ExtrudeData) return Extrude(item, (ExtrudeData)item.Data, id);
             if (item.Data is RevolveData) return Revolve(item, (RevolveData)item.Data, id);
             if (item.Data is EdgeFeatureData) return item.Type == "Chamfer" ? Chamfer(item, (EdgeFeatureData)item.Data, id) : Fillet(item, (EdgeFeatureData)item.Data, id);
             if (item.Data is HoleData) return Hole(item, (HoleData)item.Data, id);
+            if (item.Data is PatternData) return Pattern(item, (PatternData)item.Data, id);
             return null;
         }
 
@@ -186,6 +196,59 @@ namespace Dutchman.Export
                 throw new InvalidOperationException("it changes one of several bodies, which the model cannot say for a hole");
             if (h.Thread) _ctx.Warn(item.Name + ": the hole is exported without its thread");
             return feature;
+        }
+
+        // ---- patterns ----
+
+        private JObj Pattern(TreeItem item, PatternData p, string id)
+        {
+            if (p.Odd != null) throw new InvalidOperationException(p.Odd);
+            if (p.Seeds.Count == 0) throw new InvalidOperationException("the features it copies were not found");
+            JArr features = new JArr();
+            foreach (int? seed in p.Seeds)
+            {
+                JObj source;
+                if (!seed.HasValue || !_done.TryGetValue(seed.Value, out source)) throw new InvalidOperationException("a feature that it copies is left out");
+                string kind = (string)source.Get("kind"), name = (string)source.Get("name");
+                if (kind != "extrude" && kind != "revolve" && kind != "hole") throw new InvalidOperationException("it copies " + name + ", and copies of a " + kind + " are not translated yet");
+                if ("new".Equals(source.Get("operation"))) throw new InvalidOperationException("it copies " + name + ", which makes a body of its own, and that is not translated yet");
+                features.Add(name);
+            }
+            JObj parameters = new JObj().Add("features", features);
+            bool circular = item.Type == "CirPattern";
+            if (circular)
+            {
+                double[] axis = PatternPlaces.Unit(new double[] { p.AxisEnd[0] - p.AxisStart[0], p.AxisEnd[1] - p.AxisStart[1], p.AxisEnd[2] - p.AxisStart[2] });
+                double step = PatternPlaces.Circular(p, axis);
+                // SolidCraft spreads the copies over the whole turn at 360 degrees, and from one end to the other below that.
+                double around = Math.Abs(step) * p.First, total = Math.Abs(around - 2 * Math.PI) < 1e-9 ? around : Math.Abs(step) * (p.First - 1);
+                if (total > 2 * Math.PI + 1e-9) throw new InvalidOperationException("its copies go around more than once, which is not translated");
+                if (total == around || total < 2 * Math.PI - 1e-9) total = Units.RadToDeg(total);
+                else throw new InvalidOperationException("its last copy lies on the original, which is not translated");
+                parameters.Add("axis", new JObj().Add("origin", Point(p.AxisStart)).Add("dir", new JArr(axis[0], axis[1], axis[2])))
+                    .Add("count", p.First).Add("angle", total).Add("reversed", step < 0);
+            }
+            else
+            {
+                double[] first, second;
+                PatternPlaces.Linear(p, out first, out second);
+                // A pattern can use its second direction only.
+                AddDirection(parameters, "1", first ?? second, first == null ? p.Second : p.First);
+                if (first != null && second != null) AddDirection(parameters, "2", second, p.Second);
+            }
+            // The model does not name bodies for a pattern: a copy changes the same bodies as its original.
+            JArr targets = _bodies.Targets(item.Name, p.Scoped, p.AutoScope, p.ScopeBodies);
+            foreach (int? seed in p.Seeds)
+                if (targets != null && Json.Write(targets, false) != Json.Write(_done[seed.Value].Get("targets"), false))
+                    throw new InvalidOperationException("its copies do not change the same bodies as " + _done[seed.Value].Get("name") + ", which the model cannot say");
+            return Feature(id, item, circular ? "circular_pattern" : "rectangular_pattern").Add("parameters", parameters.Add("join", true).Add("name", item.Name));
+        }
+
+        private static void AddDirection(JObj parameters, string which, double[] step, int count)
+        {
+            double[] dir = PatternPlaces.Unit(step);
+            parameters.Add("dir" + which, new JArr(dir[0], dir[1], dir[2])).Add("count" + which, count)
+                .Add("distance" + which, "count_spacing").Add("spacing" + which, Units.MToMm(PatternPlaces.Length(step)));
         }
 
         // ---- fillets and chamfers ----

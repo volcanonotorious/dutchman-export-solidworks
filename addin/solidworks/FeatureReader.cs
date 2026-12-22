@@ -31,6 +31,8 @@ namespace Dutchman.Export.Sw
                 case "Fillet": return Fillet(f.GetDefinition() as ISimpleFilletFeatureData2);
                 case "Chamfer": return Chamfer(f.GetDefinition() as IChamferFeatureData2);
                 case "HoleWzd": return Hole(f.GetDefinition() as IWizardHoleFeatureData2);
+                case "LPattern": return LinearPattern(f.GetDefinition() as ILinearPatternFeatureData);
+                case "CirPattern": return CircularPattern(f.GetDefinition() as ICircularPatternFeatureData);
                 default: return null;
             }
         }
@@ -169,6 +171,62 @@ namespace Dutchman.Export.Sw
                 foreach (IBody2 body in Items(d.FeatureScopeBodies)) h.ScopeBodies.Add(body.Name);
             });
             return h;
+        }
+
+        // ---- patterns ----
+
+        private PatternData LinearPattern(ILinearPatternFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            PatternData p = new PatternData
+            {
+                First = d.D1TotalInstances, Second = d.IsDirection2Specified() ? d.D2TotalInstances : 1,
+                Scoped = d.FeatureScope, AutoScope = d.AutoSelect
+            };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                p.Odd = Odd(d.BodyPattern || d.GetPatternBodyCount() > 0, d.GetPatternFaceCount(), d.GetSkippedItemCount(), d.VarySketch || d.InstancesToVary, d.GeometryPattern);
+                if (p.Second > 1 && d.D2PatternSeedOnly) p.Odd = "its second direction copies the original only, which is not translated yet";
+                if (p.Odd == null) AddCopies(p, d.PatternFeatureArray, d.FeatureScopeBodies, d.GetTransform);
+            });
+            return p;
+        }
+
+        private PatternData CircularPattern(ICircularPatternFeatureData d)
+        {
+            if (d == null) throw new InvalidOperationException("SolidWorks gave no definition for it");
+            PatternData p = new PatternData { First = d.TotalInstances, Scoped = d.FeatureScope, AutoScope = d.AutoSelect };
+            WithSelections(d.AccessSelections(_doc, null), d.ReleaseSelectionAccess, delegate
+            {
+                p.Odd = Odd(d.BodyPattern || d.GetPatternBodyCount() > 0, d.GetPatternFaceCount(), d.GetSkippedItemCount(), d.VarySketch || d.InstancesToVary, d.GeometryPattern);
+                if (d.Direction2) p.Odd = "it goes both ways around, which is not translated yet";
+                if (p.Odd != null) return;
+                double[] axis = Line(d.Axis);
+                p.AxisStart = axis.Take(3).ToArray();
+                p.AxisEnd = axis.Skip(3).ToArray();
+                AddCopies(p, d.PatternFeatureArray, d.FeatureScopeBodies, d.GetTransform);
+            });
+            return p;
+        }
+
+        private static string Odd(bool bodies, int faces, int skipped, bool vary, bool geometry)
+        {
+            return bodies ? "it copies bodies, which is not translated yet" : faces > 0 ? "it copies faces, which is not translated yet"
+                : skipped > 0 ? "it leaves out some copies, which is not translated yet" : vary ? "its copies differ from the original, which is not translated"
+                : geometry ? "it copies the finished shape instead of the feature, which is not translated yet" : null;
+        }
+
+        private static void AddCopies(PatternData p, object seeds, object bodies, Func<int, MathTransform> place)
+        {
+            foreach (IFeature seed in Items(seeds)) p.Seeds.Add(seed.GetID());
+            foreach (IBody2 body in Items(bodies)) p.ScopeBodies.Add(body.Name);
+            // Number 0 is the original.
+            for (int i = 0; i < p.First * p.Second; i++)
+            {
+                IMathTransform at = place(i);
+                if (at == null) throw new InvalidOperationException("the places of its copies could not all be read");
+                p.Transforms.Add(Numbers(at.ArrayData));
+            }
         }
 
         // ---- fillets and chamfers ----

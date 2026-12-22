@@ -126,4 +126,22 @@ namespace Dutchman.Export
         public bool AutoScope;
         public readonly List<string> ScopeBodies = new List<string>();
     }
+
+    /// <summary>What SolidWorks says about a linear or circular pattern, as plain values.</summary>
+    public sealed class PatternData
+    {
+        /// <summary>Why this pattern cannot be translated, when the reader already sees that.</summary>
+        public string Odd;
+        /// <summary>The ids of the features that are copied.</summary>
+        public readonly List<int?> Seeds = new List<int?>();
+        /// <summary>How many there are in each direction, the original included. Second is 1 without a second direction.</summary>
+        public int First = 1, Second = 1;
+        /// <summary>Where every copy goes, the original included, as the 16 numbers of a MathTransform.</summary>
+        public readonly List<double[]> Transforms = new List<double[]>();
+        /// <summary>Two points on a circular pattern's axis, in meters and in the part's coordinates.</summary>
+        public double[] AxisStart, AxisEnd;
+        public bool Scoped;
+        public bool AutoScope;
+        public readonly List<string> ScopeBodies = new List<string>();
+    }
 }
