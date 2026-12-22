@@ -182,8 +182,33 @@ namespace Dutchman.Export.Record
             if (!m.IsSpecialName && !Regex.IsMatch(name, "^(Get|Is|Has)[A-Z]")) return false;
             // IGetThing gives the same as GetThing, through a pointer.
             if (Regex.IsMatch(name, "^I[A-Z]")) return false;
-            return !Regex.IsMatch(name, "Select(ion)?$|Preview|Edit|Dialog|Set[A-Z]|Release|Create") && m.ReturnType != typeof(void)
-                && !m.GetParameters().Any(p => p.ParameterType.IsByRef || p.ParameterType.IsPointer);
+            if (!m.IsSpecialName && Regex.IsMatch(name, "Select(ion)?$|Preview|Edit|Dialog|Set[A-Z]|Release|Create")) return false;
+            ParameterInfo[] wants = m.GetParameters();
+            return (m.ReturnType != typeof(void) || wants.Any(IsAnswer)) && wants.All(p => IsAnswer(p) || !p.ParameterType.IsByRef && !p.ParameterType.IsPointer);
+        }
+
+        /// <summary>A parameter the API fills in. A reference to a number with a fraction is the start of a list instead, and is not safe to pass.</summary>
+        private static bool IsAnswer(ParameterInfo p)
+        {
+            Type t = p.ParameterType.IsByRef ? p.ParameterType.GetElementType() : null;
+            return t == typeof(object) || t == typeof(int) || t == typeof(bool) || t == typeof(string);
+        }
+
+        /// <summary>Call a member that answers through its parameters, after at most one yes or no.</summary>
+        private object TryAnswers(MethodInfo m, object target, int depth, bool? told)
+        {
+            ParameterInfo[] wants = m.GetParameters();
+            object[] args = wants.Select(p => !IsAnswer(p) ? told : p.ParameterType.GetElementType() == typeof(int) ? (object)0 : p.ParameterType.GetElementType() == typeof(bool) ? (object)false : null).ToArray();
+            try
+            {
+                object returned = m.Invoke(target, args);
+                JObj o = new JObj();
+                if (m.ReturnType != typeof(void)) o.Add("returned", Value(returned, depth));
+                for (int i = 0; i < wants.Length; i++) if (IsAnswer(wants[i])) o.Add(wants[i].Name, Value(args[i], depth));
+                return o;
+            }
+            catch (TargetInvocationException ex) { return Error(ex.InnerException ?? ex); }
+            catch (Exception ex) { return Error(ex); }
         }
 
         /// <summary>Everything an object answers without being told anything but yes, no, or a place in a list.</summary>
@@ -196,7 +221,23 @@ namespace Dutchman.Export.Record
             {
                 string name = m.IsSpecialName ? m.Name.Substring(4) : m.Name;
                 Type[] wants = m.GetParameters().Select(p => p.ParameterType).ToArray();
-                if (wants.Length == 0) o.Add(name, Try(m, target, depth));
+                if (m.GetParameters().Any(IsAnswer))
+                {
+                    Type[] told = m.GetParameters().Where(p => !IsAnswer(p)).Select(p => p.ParameterType).ToArray();
+                    if (told.Length == 0) o.Add(name, TryAnswers(m, target, depth, null));
+                    else if (told.Length == 1 && told[0] == typeof(bool))
+                        o.Add(name + "(true)", TryAnswers(m, target, depth, true)).Add(name + "(false)", TryAnswers(m, target, depth, false));
+                    else notAsked.Add(name);
+                }
+                else if (wants.Length == 0)
+                {
+                    object raw = null;
+                    try { raw = m.Invoke(target, null); o.Add(name, Value(raw, depth)); }
+                    catch (TargetInvocationException ex) { o.Add(name, Error(ex.InnerException ?? ex)); }
+                    catch (Exception ex) { o.Add(name, Error(ex)); }
+                    // A chamfer, for one, says for each of its edges whether it is flipped.
+                    if ((name == "Edges" || name == "Faces") && raw is Array) items.AddRange(((Array)raw).Cast<object>().Take(50));
+                }
                 else if (wants.Length == 1 && wants[0] == typeof(bool))
                     o.Add(name + "(true)", Try(m, target, depth, true)).Add(name + "(false)", Try(m, target, depth, false));
                 else if (wants.Length == 1 && wants[0] == typeof(int))
