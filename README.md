@@ -49,6 +49,7 @@ the part back for a moment and then forward again. SolidWorks can then ask to sa
 | Revolves | One full turn around a sketch line, a reference axis, or a straight edge | Part of a turn |
 | Fillets | A constant radius on picked edges, also one for each edge | Variable radius, face fillets, and setbacks |
 | Chamfers | Two equal sides on picked edges | Unequal sides, and corners |
+| Holes | Hole Wizard: plain, counterbored, and countersunk. They end at a depth or go through all | The thread, holes on a curved face, and other ends |
 
 Folders, the origin, and the built-in planes are not features. The program prints each one it passed over.
 
