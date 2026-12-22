@@ -5,9 +5,16 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Dutchman.Export.Sw;
 
 namespace Dutchman.Export.Record
 {
+    /// <summary>SolidWorks went away. The message names the last thing it was asked.</summary>
+    public sealed class SolidWorksGoneException : Exception
+    {
+        public SolidWorksGoneException(string lastAsked) : base("SolidWorks went away; last asked: " + lastAsked) { }
+    }
+
     /// <summary>
     /// Writes down what SolidWorks answers about a document, so that a reader can be written and tested on a computer
     /// without SolidWorks. It finds the API's members at run time, so it compiles anywhere. It only asks: it calls no
@@ -21,6 +28,7 @@ namespace Dutchman.Export.Record
         private readonly List<Type> _featureData;
         private readonly object _app;
         private object _doc;
+        private string _asked = "nothing";
 
         public Recorder(Assembly api, Assembly constants, object app)
         {
@@ -59,6 +67,7 @@ namespace Dutchman.Export.Record
             Type t = Face(face);
             MethodInfo m = t.GetMethod(member) ?? t.GetMethod("get_" + member);
             if (m == null) throw new MissingMemberException(face + " has no " + member);
+            _asked = face + "." + member;
             try { return m.Invoke(target, args); }
             catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
         }
@@ -70,7 +79,13 @@ namespace Dutchman.Export.Record
             catch (Exception ex) { return Error(ex); }
         }
 
-        private static JObj Error(Exception ex) { return new JObj().Add("error", Clean(ex.GetType().Name + ": " + ex.Message)); }
+        /// <summary>The error, ready to write. A lost connection is not written down: it ends the recording.</summary>
+        private JObj Error(Exception ex)
+        {
+            if (ex is SolidWorksGoneException) throw ex;
+            if (BusyFilter.IsGone(ex)) throw new SolidWorksGoneException(_asked);
+            return new JObj().Add("error", Clean(ex.GetType().Name + ": " + ex.Message));
+        }
 
         // ---- writing values ----
 
@@ -153,10 +168,26 @@ namespace Dutchman.Export.Record
                 if ((bool)Get(curve, "ICurve", "IsLine")) o.Add("line", Ask(curve, "ICurve", "LineParams"));
                 if ((bool)Get(curve, "ICurve", "IsCircle")) o.Add("circle", Ask(curve, "ICurve", "CircleParams"));
                 JArr p = curveParams as JArr;
-                if (p != null && p.Count > 7) o.Add("middle", Ask(curve, "ICurve", "Evaluate2", (Convert.ToDouble(p[6]) + Convert.ToDouble(p[7])) / 2, 0));
+                if (p != null && p.Count > 7) o.Add("middle", Middle(curve, p));
             }
             catch (Exception ex) { o.Add("curve_error", Error(ex)); }
             return o;
+        }
+
+        /// <summary>
+        /// The point halfway along an edge. The curve can count from another place than the edge does, so the way there is
+        /// measured from the edge's start; the edge's end shows in which direction to go.
+        /// </summary>
+        private object Middle(object curve, JArr p)
+        {
+            double[] v = p.Cast<object>().Take(8).Select(x => Convert.ToDouble(x)).ToArray();
+            double start = Convert.ToDouble(Get(curve, "ICurve", "ReverseEvaluate", v[0], v[1], v[2])), length = v[7] - v[6];
+            foreach (double way in new[] { length, -length })
+            {
+                double[] end = ((System.Collections.IEnumerable)Get(curve, "ICurve", "Evaluate2", start + way, 0)).Cast<object>().Take(3).Select(x => Convert.ToDouble(x)).ToArray();
+                if (Enumerable.Range(0, 3).All(i => Math.Abs(end[i] - v[i + 3]) < 1e-7)) return Ask(curve, "ICurve", "Evaluate2", start + way / 2, 0);
+            }
+            return null;
         }
 
         private object FaceOf(object face)
@@ -182,6 +213,8 @@ namespace Dutchman.Export.Record
             if (!m.IsSpecialName && !Regex.IsMatch(name, "^(Get|Is|Has)[A-Z]")) return false;
             // IGetThing gives the same as GetThing, through a pointer.
             if (Regex.IsMatch(name, "^I[A-Z]")) return false;
+            // SolidWorks 35.0.0 has an access violation inside this one, in sldapiu.dll.
+            if (name == "ExcludedFaces" && m.DeclaringType.Name == "IFlatPatternFeatureData") return false;
             if (!m.IsSpecialName && Regex.IsMatch(name, "Select(ion)?$|Preview|Edit|Dialog|Set[A-Z]|Release|Create")) return false;
             ParameterInfo[] wants = m.GetParameters();
             return (m.ReturnType != typeof(void) || wants.Any(IsAnswer)) && wants.All(p => IsAnswer(p) || !p.ParameterType.IsByRef && !p.ParameterType.IsPointer);
@@ -220,6 +253,7 @@ namespace Dutchman.Export.Record
             foreach (MethodInfo m in face.GetMethods().Where(OnlyAsks).OrderBy(m => m.GetParameters().Length))
             {
                 string name = m.IsSpecialName ? m.Name.Substring(4) : m.Name;
+                _asked = face.Name + "." + name;
                 Type[] wants = m.GetParameters().Select(p => p.ParameterType).ToArray();
                 if (m.GetParameters().Any(IsAnswer))
                 {
@@ -281,12 +315,14 @@ namespace Dutchman.Export.Record
                 .Add("unsaved_before", Ask(doc, "IModelDoc2", "GetSaveFlag"));
             o.Add("configurations", Ask(doc, "IModelDoc2", "GetConfigurationNames"));
             o.Add("active_configuration", ActiveConfiguration());
+            CallLog.Step("units and equations");
             o.Add("units", Units());
             o.Add("equations", Equations());
             JArr features = new JArr();
             try { for (object f = Get(doc, "IModelDoc2", "FirstFeature"); f != null; f = Get(f, "IFeature", "GetNextFeature")) features.Add(Feature(f, 0)); }
             catch (Exception ex) { features.Add(Error(ex)); }
             o.Add("features", features);
+            CallLog.Step("bodies and components");
             if (Is(doc, "IPartDoc")) o.Add("bodies", Bodies(doc));
             if (Is(doc, "IAssemblyDoc")) o.Add("components", Components(doc));
             return o.Add("active_configuration_after", ActiveConfiguration()).Add("unsaved_after", Ask(doc, "IModelDoc2", "GetSaveFlag"));
@@ -333,6 +369,7 @@ namespace Dutchman.Export.Record
             JObj o = new JObj().Add("name", Ask(f, "IFeature", "Name")).Add("type2", Ask(f, "IFeature", "GetTypeName2")).Add("type", Ask(f, "IFeature", "GetTypeName"))
                 .Add("id", Ask(f, "IFeature", "GetID")).Add("suppressed", Ask(f, "IFeature", "IsSuppressed2", here, null))
                 .Add("rolled_back", Ask(f, "IFeature", "IsRolledBack")).Add("error_code", Ask(f, "IFeature", "GetErrorCode"));
+            CallLog.Step("feature " + Clean(Convert.ToString(o.Get("name"))) + " (" + o.Get("type2") + ")");
             JArr dimensions = Dimensions(f, here);
             if (dimensions.Count > 0) o.Add("dimensions", dimensions);
             Specific(f, o);
@@ -408,6 +445,7 @@ namespace Dutchman.Export.Record
             foreach (Type face in _featureData.Where(t => t.IsInstanceOfType(d)))
             {
                 bool open = false;
+                CallLog.Step("  definition " + face.Name);
                 object access;
                 bool hasAccess = face.GetMethod("AccessSelections") != null;
                 try
@@ -473,11 +511,19 @@ namespace Dutchman.Export.Record
                 int type = Const("swDocumentTypes_e", end == ".sldasm" ? "swDocASSEMBLY" : "swDocPART");
                 int options = Const("swOpenDocOptions_e", "swOpenDocOptions_ReadOnly") | Const("swOpenDocOptions_e", "swOpenDocOptions_Silent");
                 object[] args = { path, type, options, "", 0, 0 };
+                CallLog.Step("open");
                 doc = Get(_app, "ISldWorks", "OpenDoc6", args);
                 if (doc == null) throw new InvalidOperationException("SolidWorks did not open it (error " + args[4] + ", warning " + args[5] + ")");
             }
             try { return Document(doc); }
-            finally { if (ours) Get(_app, "ISldWorks", "CloseDoc", (string)Get(doc, "IModelDoc2", "GetTitle")); }
+            finally
+            {
+                if (ours)
+                {
+                    CallLog.Step("close");
+                    Get(_app, "ISldWorks", "CloseDoc", (string)Get(doc, "IModelDoc2", "GetTitle"));
+                }
+            }
         }
     }
 }
